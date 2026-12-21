@@ -12,7 +12,7 @@ import { QrPreview } from './KioskCheckout';
 import { acknowledgeOrderPrice } from '../../services/order-pricing';
 import type { Order } from '../../domain/types';
 import PendingPriceEditor from '../PendingPriceEditor';
-import { PriceSummary } from '../Pricing';
+import OrderItems, { orderUnits } from '../OrderItems';
 
 export default function KioskOrderPage() {
   const { id = '' } = useParams();
@@ -25,7 +25,7 @@ export default function KioskOrderPage() {
       <div className="center-page">
         <div className="card">
           <h2>领货券已关闭</h2>
-          <p className="muted">已下单的话，请让摊主在「待付款」里找回领货券，无需重新下单。</p>
+          <p className="muted">已下单的话，请让摊主先查「待付款」或「订单」，不用再下一单。</p>
           <div className="row">
             <button className="primary" onClick={() => navigate('/kiosk', { replace: true })}>返回游客菜单</button>
             <button onClick={() => navigate('/staff/pending', { replace: true })}>摊主查找订单</button>
@@ -137,6 +137,11 @@ function CurrentTicket({ id }: { id: string }) {
   const isFree = order.total_minor === 0;
   const cashInvalid = selectedMethod?.type === 'cash' && !checkTender(tendered, order.total_minor, currency).valid;
   const payment = detail.data?.payment;
+  const items = detail.data?.items ?? [];
+  const completed = order.status === 'completed';
+  const amountLabel = completed ? '订单金额' : !isPendingOrder ? '原订单金额'
+    : order.pricing_editing ? '原金额' : needsAcknowledgement ? '调整后'
+    : paused ? '订单金额' : isFree ? '无需付款' : '应付';
   const canConfirm = canManage && !busy && !paused && (isFree || (!!selectedMethod && !cashInvalid));
   // 仍按下单时的收款方式付款时，沿用订单里保存的名称、说明和收款码。
   const changedMethod = !!methodId && methodId !== planned;
@@ -147,6 +152,7 @@ function CurrentTicket({ id }: { id: string }) {
     : order.planned_qr_asset_id;
   const hasQrImage = !!qrId;
   const showQr = isPendingOrder && !isFree && !paused && hasQrImage;
+  const simpleTicket = !isPendingOrder || (!canManage && !pinMode && !priceBlocked && !showQr);
 
   async function doConfirm() {
     if (!canConfirm) return;
@@ -198,7 +204,7 @@ function CurrentTicket({ id }: { id: string }) {
         <span className="title">领货券</span>
       </div>
 
-      <div className={`content narrow kiosk-order-page${showQr ? ' has-qr' : ''}`}>
+      <div className={`content narrow kiosk-order-page${showQr ? ' has-qr' : simpleTicket ? ' simple-ticket' : ''}`}>
         {isPendingOrder && priceBlocked && !adjustOrder && !refreshing && !detail.error && (
           <div className="card ord-price-warning" role="alert">
             <h2>{order.pricing_editing ? '摊主正在改价，请先别付款' : '请核对新金额'}</h2>
@@ -220,7 +226,7 @@ function CurrentTicket({ id }: { id: string }) {
                   }
                 }}
               >
-                已核对 {formatMoney(order.total_minor, currency)}，{isFree ? '继续发放' : '继续付款'}
+                已核对 {formatMoney(order.total_minor, currency)}{!isFree && '，继续付款'}
               </button>
             )}
           </div>
@@ -228,7 +234,7 @@ function CurrentTicket({ id }: { id: string }) {
 
         <div
           className={`card center ord-no ticket-card${
-            order.status === 'completed' ? ' is-completed' : order.status === 'voided' ? ' is-voided' : ''
+            completed ? ' is-completed' : isPendingOrder ? '' : ' is-voided'
           }`}
         >
           <div className="ticket-kicker" role="status">
@@ -242,11 +248,16 @@ function CurrentTicket({ id }: { id: string }) {
           </div>
           <div className="order-no">#{order.human_readable_number}</div>
           <div className="ticket-divider" aria-hidden="true" />
-          <div className="big-price">{isPendingOrder && !isFree && !paused && <span className="small">应付 </span>}{formatMoney(order.total_minor, currency)}</div>
-          {payment?.tendered_minor != null && (
+          <div className="big-price">
+            <span className="small">{amountLabel} </span>{formatMoney(order.total_minor, currency)}
+          </div>
+          {completed && payment && (
             <div className="ticket-change">
-              实收 {formatMoney(payment.tendered_minor, currency)}
-              <strong>应找零 {formatMoney(payment.change_minor ?? 0, currency)}</strong>
+              <span className="badge">{payment.method_name_snapshot}</span>
+              {payment.tendered_minor != null && <>
+                <span>实收 {formatMoney(payment.tendered_minor, currency)}</span>
+                <strong>{payment.change_minor ? `应找零 ${formatMoney(payment.change_minor, currency)}` : '无需找零'}</strong>
+              </>}
             </div>
           )}
           {isPendingOrder && !paused && !hasQrImage && !isFree && methodName ? (
@@ -261,7 +272,7 @@ function CurrentTicket({ id }: { id: string }) {
             <div className="small muted" style={{ marginTop: 6 }}>
               {detail.error ? '暂时无法核对订单，请先别付款。'
                 : refreshing ? '正在更新订单…'
-                : isFree ? '无需付款，请把领货券出示给摊主。'
+                : isFree ? '请向摊主出示领货券。'
                 : hasQrImage ? '请扫码付款，再让摊主确认到账。' : '请向摊主付款并出示领货券。'}
             </div>
           )}
@@ -278,19 +289,11 @@ function CurrentTicket({ id }: { id: string }) {
         ) : null}
 
         <div className="card ord-items">
-          <h2>商品明细</h2>
-          {detail.data?.items.map((it) => (
-            <div key={it.id} className="row" style={{ padding: '4px 0' }}>
-              <div style={{ flex: 1 }}>
-                {it.product_name_snapshot}
-                <div className="small muted">
-                  {it.variant_name_snapshot !== '默认规格' && `${it.variant_name_snapshot} · `}{formatMoney(it.unit_price_minor, currency)} × {it.quantity}
-                </div>
-              </div>
-              <div className="nowrap">{formatMoney(it.net_minor ?? it.subtotal_minor, currency)}</div>
-            </div>
-          ))}
-          <PriceSummary quote={order.pricing_json ? JSON.parse(order.pricing_json) : null} currency={currency} />
+          <div className="section-heading">
+            <h2>商品明细</h2>
+            <span className="small muted">{orderUnits(items)}</span>
+          </div>
+          <OrderItems order={order} items={items} />
         </div>
 
         <div className="ord-err">

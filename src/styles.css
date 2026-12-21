@@ -1295,8 +1295,7 @@ body:has(.modal-backdrop) { overflow: hidden; }
       那一栏决定：收款码 533，右栏 422 → 整页约 636px，768 高的机器也放得下，
       不用再滚。 */
 @container (min-width: 760px) {
-  /* 只有「有收款码」时才摆两栏。零元单 / 已完成的单没有收款码块，
-     硬摆两栏会把内容全推到右边、左边留一片空白。 */
+  /* 有收款码时给图片单独一栏。现金和完成后的领货券另排。 */
   .kiosk-order-page.has-qr {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 400px);
@@ -1843,6 +1842,38 @@ body:has(.modal-backdrop) { overflow: hidden; }
 .pos-line .qty { margin-top: var(--sp-1); }
 .pos-line .qty button { min-height: 32px; min-width: 32px; font-size: var(--fs-small); }
 .pos-line .qty .value { min-width: 28px; font-size: var(--fs-small); }
+.order-items { min-width: 0; overflow-wrap: anywhere; }
+.order-items .pos-line { flex-wrap: wrap; align-items: center; }
+.order-items .pos-line-main { flex: 1 1 8em; }
+.order-items .pos-line-amt { max-width: 100%; margin-left: auto; white-space: normal; text-align: right; }
+.order-items .pos-line-sub { display: flex; gap: 0 var(--sp-2); flex-wrap: wrap; }
+.ord-items .pos-line-name { font-size: var(--fs-body); }
+.ord-items .pos-line-sub { font-size: var(--fs-small); }
+.ord-items .section-heading { flex-wrap: wrap; margin-bottom: var(--sp-1); }
+.packing-list {
+  width: 100%;
+  font-size: var(--fs-body);
+  text-align: left;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.packing-list summary {
+  padding-block: 12px;
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+.packing-list p { margin: 0 0 var(--sp-2); }
+.packing-list ul { list-style: none; padding: 0; margin: 0; }
+.packing-list li {
+  display: flex;
+  gap: var(--sp-3);
+  justify-content: space-between;
+  padding-block: var(--sp-2);
+  border-top: var(--line-hair) solid var(--line);
+}
+.packing-list li strong { white-space: nowrap; }
 
 /* --------------------------------------------------- 待付款队列（画板 08） */
 .queue { display: flex; flex-direction: column; gap: var(--sp-2); }
@@ -1855,7 +1886,8 @@ body:has(.modal-backdrop) { overflow: hidden; }
 .queue-tools button { flex: auto; }
 .queue-detail .seg { flex-wrap: wrap; margin: 4px 0 8px; }
 .queue-detail .seg-item { flex: 1 0 6em; max-width: 100%; }
-.queue-outcome { justify-content: center; text-align: center; padding: 16px; }
+.queue-outcome { text-align: center; padding: 16px; overflow-y: auto; }
+.queue-outcome > * { margin-block: auto; }
 .queue-receipt {
   display: flex;
   flex-direction: column;
@@ -1868,6 +1900,8 @@ body:has(.modal-backdrop) { overflow: hidden; }
   text-align: center;
 }
 .queue-receipt button { margin-top: 10px; }
+.queue-receipt .packing-list { max-width: 26rem; }
+.queue-receipt .packing-list summary { text-align: center; }
 .queue-item {
   display: flex;
   align-items: center;
@@ -3221,7 +3255,7 @@ button:active:not(:disabled),
 .ticket-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: var(--sp-4); }
 .ticket-actions button { min-height: 48px; }
 .ticket-actions .primary { flex: 2 1 120px; }
-.ticket-change { display: flex; justify-content: center; flex-wrap: wrap; gap: var(--sp-3); margin-top: 10px; }
+.ticket-change { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: var(--sp-3); margin-top: 10px; }
 .ticket-change strong { color: var(--accent); }
 .ord-items, .ord-qr, .modal h2, .kiosk .card { overflow-wrap: anywhere; }
 @container (max-width: 470px) {
@@ -3240,7 +3274,11 @@ button:active:not(:disabled),
     grid-template-areas: "review review" "no staff" "items staff" "err err";
   }
   .kiosk-order-page .ord-price-warning { grid-area: review; }
-  .kiosk-order-page > button.ord-staff { align-self: center; }
+  /* 交给摊主和返回菜单时，按钮紧随取货号，长清单从右栏顶部开始。 */
+  .kiosk-order-page.simple-ticket:not(.has-qr) {
+    grid-template-areas: "no items" "staff items" "err err";
+    grid-template-rows: max-content minmax(54px, 1fr) auto;
+  }
 }
 .kiosk-order-page > .card + .card { margin-top: 0; }
 
@@ -3452,7 +3490,9 @@ button:active:not(:disabled),
 .manual-results span { flex: 1; }
 .manual section { line-height: 1.75; }
 .manual section:first-of-type h2 { margin-top: 14px; }
-.manual section strong { font-weight: 600; }
+.manual section strong, .manual section h3 { font-weight: 600; }
+.manual section li { text-wrap: pretty; }
+.manual-label { display: inline-block; max-width: 100%; vertical-align: top; }
 
 /* 分类名称和可见性开关在小屏上成对显示，不需要横向找列。 */
 .category-row .check span { display: none; }

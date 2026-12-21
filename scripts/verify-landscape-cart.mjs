@@ -162,12 +162,12 @@ try {
       await page.locator('.sidebar a').filter({ hasText: /^设置$/ }).click();
     }
     await staffSettings();
-    const toggle = page.getByRole('switch', { name: 'iPad 横屏右侧购物车', exact: true });
+    const toggle = page.getByRole('switch', { name: '横屏时在右侧显示购物车', exact: true });
     await toggle.waitFor();
     assert.equal(await toggle.isChecked(), true, 'old databases default to enabled');
     await ctx.setOffline(true);
     await toggle.uncheck();
-    await page.getByText('横屏改用底部购物车入口', { exact: true }).waitFor();
+    await page.getByText('已改为从底部打开购物车', { exact: true }).waitFor();
     await ctx.setOffline(false);
     await page.getByRole('button', { name: '进入游客菜单', exact: true }).click();
     await menu.locator('.menu-card').first().waitFor();
@@ -195,7 +195,7 @@ try {
     await page.getByRole('button', { name: '‹ 继续选购', exact: true }).click();
     await staffSettings();
     await toggle.check();
-    await page.getByText('横屏改用右侧购物车', { exact: true }).waitFor();
+    await page.getByText('横屏时购物车显示在右侧', { exact: true }).waitFor();
     await page.getByRole('button', { name: '进入游客菜单', exact: true }).click();
     await cart.waitFor({ state: 'visible' });
     // Reload intentionally clears the in-memory cart; add one item for checkout.

@@ -89,9 +89,8 @@ try {
   // 新建商品
   await gotoStaff('staff/products');
   await page.getByRole('button', { name: '新增商品' }).click();
-  await page.locator('.modal input').first().fill('冒烟本');
-  // 默认价格有自己的 placeholder；按序号取会填到「简称」那一格
-  await page.locator('.modal input[placeholder="0.00"]').first().fill('25.00');
+  await page.getByRole('dialog').getByLabel('名称', { exact: true }).fill('冒烟本');
+  await page.getByRole('dialog').getByLabel('默认价格', { exact: true }).fill('25.00');
   await page.locator('.modal').getByRole('button', { name: '创建' }).click();
   await page.waitForTimeout(800);
   if (await page.getByText('冒烟本').count()) ok('创建商品');
@@ -161,23 +160,18 @@ try {
     fail('游客下单', '菜单上没有可用的加入按钮');
   }
 
-  // 顾客下单后有一笔待收款订单；在待付款中用现金 ¥50 确认到账（找零 ¥25）
+  // 测试商品售价 25 元，顾客递来 30 元。
   await gotoStaff('staff/pending');
-  await page.waitForTimeout(900);
-  if (await page.getByRole('button', { name: '确认已收款' }).count()) {
-    const cashInput = page.locator('input[placeholder="0.00"]').last();
-    if (await cashInput.count()) {
-      await cashInput.fill('30.00');
-      await page.waitForTimeout(300);
-    }
-    await page.getByRole('button', { name: '确认已收款' }).first().click();
-    await page.waitForTimeout(1400);
-  }
-  if (!(await page.getByRole('button', { name: '确认已收款' }).count())) {
-    ok('待收款订单已确认到账');
-  } else {
-    fail('待收款订单确认', '确认后列表里仍有待收款订单');
-  }
+  const cashInput = page.getByLabel('实收金额', { exact: true });
+  const confirm = page.getByRole('button', { name: '确认已收款', exact: true });
+  await cashInput.fill('20.00');
+  await page.getByRole('status').filter({ hasText: /还差.*¥5\.00/ }).waitFor();
+  if (!await confirm.isDisabled()) throw new Error('收款不足时仍可确认');
+  await page.getByRole('button', { name: '¥30', exact: true }).click();
+  await page.getByRole('status').filter({ hasText: /应找零.*¥5\.00/ }).waitFor();
+  await confirm.click();
+  await confirm.waitFor({ state: 'hidden' });
+  ok('收款不足时禁止确认，实收 30 元找零 5 元，确认后移出待付款');
 
   // 核对库存（10 - 1 = 9）
   await gotoStaff('staff/inventory');
@@ -236,7 +230,7 @@ try {
     const book = new ExcelJS.Workbook();
     await book.xlsx.readFile(await download.path());
     if (book.worksheets.length !== 8 || book.worksheets[0].name !== '营业总览') throw new Error('Excel 工作表不完整');
-    if (!(book.worksheets[0].getCell('A6').value > 0)) throw new Error('Excel 销售额缺失');
+    if (book.worksheets[0].getCell('A6').value !== 25) throw new Error('找零后的销售额应为 25 元');
     if (book.worksheets.some(sheet => sheet.views.some(view => view.state !== 'normal' || view.xSplit || view.ySplit))) {
       throw new Error('Excel 仍存在冻结窗格分隔线');
     }

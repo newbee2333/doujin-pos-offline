@@ -60,10 +60,12 @@ try {
   const first = await boot.newPage();
   let release;
   const gate = new Promise(resolve => { release = resolve; });
-  await first.route('**/src/main.tsx', async route => { await gate; await route.continue(); });
+  // Vite 热更新会给入口文件加时间戳。延迟入口期间，静态启动提示仍应可读。
+  await first.route(/\/src\/main\.tsx(?:\?.*)?$/, async route => { await gate; await route.continue(); });
   await first.goto(base, { waitUntil: 'commit' });
   await first.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
-  assert.equal(await first.locator('#root').evaluate(el => el.childElementCount), 0, 'theme applies before app rendering');
+  await first.getByRole('status').filter({ hasText: /正在打开 Doujin POS/ }).waitFor();
+  assert.equal(await first.getByRole('button', { name: '从空白开始' }).count(), 0, 'the bundle is still waiting');
   const dark = value => value.match(/\d+/g).slice(0, 3).every(v => Number(v) < 100);
   assert.ok(dark(await color(first.locator('html'))), 'dark background before application loads');
   const meta = await first.locator('meta[name="theme-color"]').getAttribute('content');

@@ -219,7 +219,7 @@ export default function SettingsPage() {
                 setLayoutError(null);
                 try {
                   await setLandscapeCartEnabled(enabled);
-                  showToast(enabled ? '横屏改用右侧购物车' : '横屏改用底部购物车入口');
+                  showToast(enabled ? '横屏时购物车显示在右侧' : '已改为从底部打开购物车');
                 } catch (err) {
                   setLayoutOverride(previous);
                   setLayoutError(errorMessage(err));
@@ -228,11 +228,11 @@ export default function SettingsPage() {
                 }
               }}
             />
-            <span>iPad 横屏右侧购物车</span>
+            <span>横屏时在右侧显示购物车</span>
           </label>
         )}
         <p className="small muted">
-          关闭后，横屏也从底部打开购物车。
+          竖屏或屏幕较窄时，仍从底部打开购物车。
         </p>
         <ErrorBox message={layoutError ?? layout.error} />
       </div>

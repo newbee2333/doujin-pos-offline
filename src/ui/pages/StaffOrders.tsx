@@ -8,7 +8,7 @@ import { errorMessage, useApp } from '../../store';
 import { ErrorBox, Field, Modal, Spinner, useAsync } from '../components';
 import { ORDER_STATUS_LABEL as STATUS_LABEL, orderStatusLabel, orderStatusClass } from '../order-status';
 import { confirmEnterKiosk } from '../kiosk-entry';
-import { PriceSummary } from '../Pricing';
+import OrderItems from '../OrderItems';
 
 const PAGE_SIZE = 100;
 
@@ -268,20 +268,7 @@ function OrderDetailModal({ eventId, orderId, onClose, onChanged }: {
           <span className="spacer" />
           <strong>{total}</strong>
         </div>
-        <div>
-          {items.some(item => item.net_minor != null && item.net_minor !== item.subtotal_minor) &&
-            <p className="tiny muted">每件商品的金额已扣除分摊的整单优惠。</p>}
-          {items.map(item => (
-            <div key={item.id} className="row" style={{ padding: '4px 0' }}>
-              <div style={{ flex: 1 }}>
-                {item.product_name_snapshot}{item.variant_name_snapshot !== '默认规格' && ` · ${item.variant_name_snapshot}`}
-                <div className="tiny muted">{formatMoney(item.unit_price_minor, currency)} × {item.quantity}</div>
-              </div>
-              <div className="nowrap">{formatMoney(item.net_minor ?? item.subtotal_minor, currency)}</div>
-            </div>
-          ))}
-        </div>
-        <PriceSummary quote={order.pricing_json ? JSON.parse(order.pricing_json) : null} currency={currency}/>
+        <OrderItems order={order} items={items} />
         {payment && <div className="small">
           收款 · {payment.method_name_snapshot} · {formatMoney(payment.amount_minor, currency)}
           {payment.tendered_minor !== null && ` · 实收 ${formatMoney(payment.tendered_minor, currency)}，找零 ${formatMoney(payment.change_minor ?? 0, currency)}`}

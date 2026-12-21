@@ -132,6 +132,26 @@ try {
             afterReload.replace(/\s+/g, ' ').slice(0, 160)
         );
       }
+
+      // 模拟同一浏览器里新窗口先打开、旧窗口稍后关闭的交接。
+      const reopening = await ctxB.newPage();
+      await reopening.goto(BASE + 'staff/events');
+      await reopening.waitForTimeout(250);
+      await pageB.close();
+      await unlock(reopening);
+      await reopening.getByText(EVENT_NAME, { exact: true }).first().waitFor();
+      ok('旧窗口稍晚关闭时自动接续，恢复的展会和密码仍有效');
+
+      // 如果原窗口没有关闭，另一页不能开始记账。
+      const other = await ctxB.newPage();
+      await other.goto(BASE + 'staff/events');
+      await other.getByRole('heading', { name: /已在另一个窗口/ }).waitFor({ timeout: 8000 });
+      if ((await bodyText(other)).includes(EVENT_NAME)) fail('后台隔离', '新窗口看到了原展会');
+      await reopening.close();
+      await other.getByRole('button', { name: '重试' }).click();
+      await unlock(other);
+      await other.getByText(EVENT_NAME, { exact: true }).first().waitFor();
+      ok('两个窗口不会同时记账，原窗口关闭后可重试');
     }
     await ctxB.close();
   }

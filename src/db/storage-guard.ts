@@ -115,34 +115,29 @@ export interface Ownership {
 
 const LOCK_NAME = 'doujin-pos:db-owner';
 
-/**
- * 用 Web Locks 取得同源同存储的独占所有权。未拿到锁的窗口不能启动第二个
- * 可写实例；不支持 Web Locks 时只能单窗口运行，明确标记。
- */
-export function acquireOwnership(): Promise<Ownership> {
-  if (typeof navigator === 'undefined' || !('locks' in navigator)) {
-    return Promise.resolve({ ok: true, release: () => undefined, reason: '浏览器不支持 Web Locks，请只开一个窗口' });
+/** 快速关闭再打开时，浏览器可能还在清理旧窗口。只在锁被占用时短暂重试，
+ * 不强制接管，也不留下排队的请求，以免第二个窗口稍后自行开始写入。 */
+export async function acquireOwnership(): Promise<Ownership> {
+  if (typeof navigator === 'undefined' || !navigator.locks?.request) {
+    return { ok: true, release: () => undefined, reason: '浏览器不支持 Web Locks，请只开一个窗口' };
   }
-  return new Promise<Ownership>((resolve) => {
-    let releaseLock: (() => void) | null = null;
-    navigator.locks
-      .request(
-        LOCK_NAME,
-        { mode: 'exclusive', ifAvailable: true } as LockOptions,
-        (lock: Lock | null) => {
-          if (lock === null) {
-            resolve({ ok: false, release: () => undefined });
-            return Promise.resolve();
-          }
-          resolve({ ok: true, release: () => releaseLock && releaseLock() });
-          return new Promise<void>((r) => {
-            releaseLock = r;
-          });
-        }
-      )
-      .catch(() => {
-        resolve({ ok: true, release: () => undefined, reason: 'Web Locks 请求失败，按单窗口运行' });
-      });
+  for (const delay of [0, 100, 200, 400, 800]) {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    const ownership = await tryOwnership();
+    if (ownership) return ownership;
+  }
+  return { ok: false, release: () => undefined };
+}
+
+function tryOwnership(): Promise<Ownership | null> {
+  return new Promise((resolve, reject) => {
+    navigator.locks.request(LOCK_NAME, { mode: 'exclusive', ifAvailable: true }, lock => {
+      if (!lock) {
+        resolve(null);
+        return;
+      }
+      return new Promise<void>(release => resolve({ ok: true, release }));
+    }).catch(() => reject(new Error('暂时无法确认是否有其他窗口在使用 Doujin POS。请关闭其他窗口后重试。')));
   });
 }
 

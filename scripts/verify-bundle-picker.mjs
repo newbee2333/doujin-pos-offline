@@ -202,13 +202,27 @@ try {
       await events.updatePaymentMethod(cash.id, { enabled: true });
       await events.setEventPaymentMethods(id, [cash.id]);
       await events.activateEvent(id);
-      await orders.createPendingOrder({ eventId: id, lines: [{ variantId: newVariantId, quantity: 1 }], plannedPaymentMethodId: cash.id, operationId: crypto.randomUUID() });
+      await orders.createPendingOrder({
+        eventId: id, plannedPaymentMethodId: cash.id, operationId: crypto.randomUUID(),
+        lines: [{ variantId: newVariantId, quantity: 2 }, { variantId: ids[2].variantId, quantity: 1 }]
+      });
+      // 之后换了套装内容，原单仍要按两套上册、四枚徽章和单卖的一枚徽章备货。
+      const { setBundleComponents } = await import('/src/services/catalog.ts');
+      await setBundleComponents(newVariantId, [{ component_variant_id: ids[0].variantId, quantity: 1 }]);
+      const { useApp } = await import('/src/store.ts');
+      useApp.getState().setCurrentEvent(id);
       return db.read('SELECT variant_id,reserved_stock FROM inventory WHERE event_id=?', [id]);
     }, { ids: fixture.ids, newVariantId: newProduct.variants[0].id });
-    assert.equal(stock.find(row => row.variant_id === fixture.ids[0].variantId).reserved_stock, 1);
-    assert.equal(stock.find(row => row.variant_id === fixture.ids[2].variantId).reserved_stock, 2);
+    assert.equal(stock.find(row => row.variant_id === fixture.ids[0].variantId).reserved_stock, 2);
+    assert.equal(stock.find(row => row.variant_id === fixture.ids[2].variantId).reserved_stock, 5);
+    await page.locator('.sidebar a[href="/staff/pending"]').click();
+    await page.getByRole('button', { name: '出示领货券' }).click();
+    await page.getByText(/配货清单.*7 件/).click();
+    const lines = page.getByRole('listitem');
+    await lines.filter({ hasText: /春日来信 上册\s*× 2/ }).waitFor();
+    await lines.filter({ hasText: /月光徽章\s*× 5/ }).waitFor();
     assert.deepEqual(errors, []);
-    console.log(`PASS ${mode}: multi-select, search/category, archive preservation, drafts/cancel, quantities, responsive picker, loading/retry, offline save and bundle stock reservation`);
+    console.log(`PASS ${mode}: multi-select, search/category, archive preservation, drafts/cancel, quantities, responsive picker, loading/retry, offline save, bundle reservation and original packing quantities`);
     await ctx.close();
   }
 } finally { await browser.close(); }

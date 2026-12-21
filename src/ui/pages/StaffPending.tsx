@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { confirmPayment, getOrderDetail, listOrderSummaries, voidOrder, type OrderSummary } from '../../services/orders';
+import { confirmPayment, getOrderDetail, listOrderSummaries, voidOrder, type OrderDetail, type OrderSummary } from '../../services/orders';
 import { getEventPaymentMethods, listPaymentMethods } from '../../services/events';
 import { formatMoney, minorToInput, parseAmountToMinor } from '../../domain/money';
 import { newId } from '../../domain/ids';
 import { errorMessage, useApp } from '../../store';
 import { ConfirmDialog, ErrorBox, Spinner, useAsync } from '../components';
 import CashTenderControl, { checkTender } from '../CashTenderControl';
-import type { Order, OrderItem } from '../../domain/types';
+import type { Order } from '../../domain/types';
 import PendingPriceEditor from '../PendingPriceEditor';
 import { acknowledgeOrderPrice } from '../../services/order-pricing';
-import { PriceSummary } from '../Pricing';
+import OrderItems, { orderUnits, PackingList } from '../OrderItems';
 
 function toQueue(orders: OrderSummary[]): OrderSummary[] {
   return [...orders].reverse();
@@ -29,7 +29,7 @@ export default function StaffPendingPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
-  const [receipt, setReceipt] = useState<{ id: string; message: string; change?: string } | null>(null);
+  const [receipt, setReceipt] = useState<{ id: string; message: string; change?: string; items?: OrderDetail['items'] } | null>(null);
   const eventId = useApp((s) => s.currentEventId);
   const bumpDataVersion = useApp((s) => s.bumpDataVersion);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -156,6 +156,7 @@ export default function StaffPendingPage() {
       setReceipt({
         id: o.id,
         message: `#${o.human_readable_number} ${isPaid ? `已收款 · ${m?.name} ${formatMoney(o.total_minor, o.currency)}` : '已发放'}`,
+        items: currentDetail?.items,
         change: change > 0 ? formatMoney(change, o.currency) : undefined
       });
       setSearch('');
@@ -205,6 +206,7 @@ export default function StaffPendingPage() {
     <div className="queue-receipt" role="status">
       <strong>{receipt.message}</strong>
       {receipt.change && <div className="big-price">应找零 {receipt.change}</div>}
+      {receipt.items && <PackingList items={receipt.items} receipt />}
       {queue.length > 0 && (
         <button className="primary" disabled={orders.loading || !!orders.error} onClick={() => choose(queue[0].id)}>
           核对下一笔 #{queue[0].human_readable_number}
@@ -432,9 +434,7 @@ export default function StaffPendingPage() {
   );
 }
 
-function PendingDetail({ order, items }: { order: Order; items: OrderItem[] }) {
-  const currency = order.currency;
-  const units = items.reduce((a, it) => a + it.quantity, 0);
+function PendingDetail({ order, items }: { order: Order; items: OrderDetail['items'] }) {
   const [waited, setWaited] = useState(() => waitedMinutes(order.created_at));
   useEffect(() => {
     const id = window.setInterval(() => setWaited(waitedMinutes(order.created_at)), 30000);
@@ -445,24 +445,10 @@ function PendingDetail({ order, items }: { order: Order; items: OrderItem[] }) {
     <>
       <p className="small muted" style={{ marginTop: 0 }}>
         {order.source === 'kiosk' ? '顾客下单' : '摊主开单'} · {clockOf(order.created_at)}
-        {items.length ? ` · 共 ${units} 件` : ''} · {waited ? `等待 ${waited} 分钟` : '刚刚下单'}
+        {items.length ? ` · ${orderUnits(items)}` : ''} · {waited ? `等待 ${waited} 分钟` : '刚刚下单'}
       </p>
 
-      {items.map((it) => (
-        <div key={it.id} className="pos-line">
-          <div className="pos-line-main">
-            <div className="pos-line-name">
-              {it.product_name_snapshot}{it.variant_name_snapshot !== '默认规格' && ` · ${it.variant_name_snapshot}`}
-            </div>
-            <div className="pos-line-sub">
-              {formatMoney(it.unit_price_minor, currency)} × {it.quantity}
-            </div>
-          </div>
-          <div className="pos-line-amt">{formatMoney(it.net_minor ?? it.subtotal_minor, currency)}</div>
-        </div>
-      ))}
-
-      <PriceSummary quote={order.pricing_json ? JSON.parse(order.pricing_json) : null} currency={currency} />
+      <OrderItems order={order} items={items} />
       {order.note ? <div className="notice info">备注：{order.note}</div> : null}
     </>
   );

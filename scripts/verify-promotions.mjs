@@ -8,6 +8,7 @@ const browser = await chromium.launch({ channel: process.env.SMOKE_CHANNEL ?? 'm
 const context = await browser.newContext({ viewport: { width: 1180, height: 820 }, hasTouch: true });
 context.on('dialog', dialog => dialog.accept());
 const page = await context.newPage();
+let activePage = page;
 const errors = [];
 page.on('pageerror', error => errors.push(error.message));
 mkdirSync('test-results/promotions', { recursive: true });
@@ -144,6 +145,7 @@ try {
     const offlineContext = await browser.newContext({ viewport: { width: 1180, height: 820 }, hasTouch: true });
     offlineContext.on('dialog', d => d.accept());
     let offline = await offlineContext.newPage();
+    activePage = offline;
     await offline.goto(production);
     await offline.locator('input[type="file"]').first().setInputFiles({ name: 'promotions-fixture.sqlite3', mimeType: 'application/octet-stream', buffer: Buffer.from(bytes) });
     await offline.getByRole('button', { name: '确认恢复', exact: true }).click();
@@ -155,6 +157,7 @@ try {
     await offline.close();
     await offlineContext.setOffline(true);
     offline = await offlineContext.newPage();
+    activePage = offline;
     await offline.goto(production + 'kiosk');
     await offline.locator('.add-btn').first().click();
     for (let i = 0; i < 3; i++) await offline.locator('.menu-card .qty button').last().click();
@@ -181,6 +184,7 @@ try {
     await offline.getByRole('button', { name: '确认已收款', exact: true }).click();
     await offline.getByText('当前没有待付款订单。', { exact: true }).waitFor();
     await offlineContext.close();
+    activePage = page;
     console.log('OK 生产构建：备份恢复、离线冷启动、活动满减下单、PIN人工调价收款');
   }
 
@@ -232,7 +236,9 @@ try {
   assert.deepEqual(errors, []);
   console.log('OK 手机与横屏：支付中取消、后台取消后轮询更新、返回菜单、会话复位及再次加购');
 } catch (e) {
-  await page.screenshot({ path: 'test-results/promotions/failure.png', fullPage: true });
-  console.error(await page.locator('body').innerText());
+  if (!activePage.isClosed()) {
+    await activePage.screenshot({ path: 'test-results/promotions/failure.png', fullPage: true }).catch(() => {});
+    console.error(activePage.url(), await activePage.locator('body').innerText().catch(() => ''));
+  }
   throw e;
 } finally { await context.close(); await browser.close(); }

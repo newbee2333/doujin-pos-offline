@@ -1,19 +1,17 @@
 import { formatMoney, minorToInput, parseAmountToMinor } from '../domain/money';
 import type { Currency } from '../domain/types';
 
-const QUICK_DENOMS: Record<Currency, { minor: number; label: string }[]> = {
-  CNY: [
-    { minor: 1000, label: '¥10' },
-    { minor: 2000, label: '¥20' },
-    { minor: 5000, label: '¥50' },
-    { minor: 10000, label: '¥100' }
-  ],
-  JPY: [
-    { minor: 1000, label: '¥1,000' },
-    { minor: 5000, label: '¥5,000' },
-    { minor: 10000, label: '¥10,000' }
-  ]
-};
+// 按常见面额向上凑整。正好付款有单独的按键，快捷金额只列比应收多的选项。
+function cashSuggestions(totalMinor: number, currency: Currency) {
+  const steps = currency === 'CNY' ? [1000, 2000, 5000, 10000] : [1000, 5000, 10000];
+  const amounts = steps.map(step => totalMinor + (step - totalMinor % step));
+  return Array.from(new Set(amounts.filter(Number.isSafeInteger)))
+    .sort((a, b) => a - b)
+    .map(minor => ({
+      minor,
+      label: `¥${(currency === 'CNY' ? minor / 100 : minor).toLocaleString('zh-CN')}`
+    }));
+}
 
 /** 找零提示与两个收款入口共用同一份校验结果。 */
 export function checkTender(value: string, totalMinor: number, currency: Currency) {
@@ -43,7 +41,7 @@ export default function CashTenderControl({
   disabled?: boolean;
 }) {
   const change = checkTender(value, totalMinor, currency);
-  const denoms = QUICK_DENOMS[currency];
+  const suggestions = cashSuggestions(totalMinor, currency);
 
   return (
     <div className="cash-tender">
@@ -67,14 +65,15 @@ export default function CashTenderControl({
         inputMode={currency === 'JPY' ? 'numeric' : 'decimal'}
         disabled={disabled}
         value={value}
+        onFocus={e => e.currentTarget.select()}
         onChange={(e) => onChange(e.target.value, false)}
         placeholder={currency === 'CNY' ? '0.00' : '0'}
         aria-label="实收金额"
         aria-invalid={!change.valid}
       />
 
-      <div className="cash-quick-row" role="group" aria-label="快捷面额">
-        {denoms.map((d) => (
+      {suggestions.length > 0 && <div className="cash-quick-row" role="group" aria-label="快速填写实收金额">
+        {suggestions.map((d) => (
           <button
             key={d.minor}
             type="button"
@@ -85,7 +84,7 @@ export default function CashTenderControl({
             {d.label}
           </button>
         ))}
-      </div>
+      </div>}
 
       <div className={`cash-change-banner${change.valid ? '' : ' danger'}`} role="status">
         <span>{change.label}</span>
