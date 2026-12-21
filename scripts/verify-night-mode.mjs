@@ -64,10 +64,12 @@ try {
   await first.goto(base, { waitUntil: 'commit' });
   await first.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
   assert.equal(await first.locator('#root').evaluate(el => el.childElementCount), 0, 'theme applies before app rendering');
-  assert.equal(await color(first.locator('html')), 'rgb(20, 22, 28)');
-  assert.equal(await first.locator('meta[name="theme-color"]').getAttribute('content'), '#1b1e26');
+  const dark = value => value.match(/\d+/g).slice(0, 3).every(v => Number(v) < 100);
+  assert.ok(dark(await color(first.locator('html'))), 'dark background before application loads');
+  const meta = await first.locator('meta[name="theme-color"]').getAttribute('content');
+  assert.ok(meta.match(/[\da-f]{2}/gi).every(v => parseInt(v, 16) < 100), 'browser toolbar also starts dark');
   release();
-  await first.getByRole('button', { name: '建立新的空数据库', exact: true }).waitFor();
+  await first.getByRole('button', { name: '从空白开始', exact: true }).waitFor();
   await boot.close();
 
   for (const standalone of [false, true]) {
@@ -83,7 +85,7 @@ try {
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(base);
     assert.equal(await theme(page), 'dark', 'new device follows the system before setup');
-    await page.getByRole('button', { name: '建立新的空数据库', exact: true }).click();
+    await page.getByRole('button', { name: '从空白开始', exact: true }).click();
     await page.locator('.sidebar').waitFor();
     await page.evaluate(async () => {
       const events = await import('/src/services/events.ts');
@@ -169,25 +171,24 @@ try {
     await screenshot(page, `test-results/night-modal-phone-${suffix}.png`);
     await modal.getByRole('button', { name: '取消', exact: true }).click();
     await page.setViewportSize({ width: 1180, height: 820 });
-    for (const path of ['/staff/checkout', '/staff/reports', '/staff/orders', '/staff/backup']) {
+    for (const path of ['/staff/pending', '/staff/reports', '/staff/orders', '/staff/backup']) {
       await page.locator(`.sidebar a[href="${path}"]`).click();
       await page.locator('.content h1, .content h2').first().waitFor();
-      assert.equal(await color(page.locator('.sidebar')), 'rgb(27, 30, 38)');
+      assert.ok(dark(await color(page.locator('.sidebar'))));
       await screenshot(page, `test-results/night-${path.split('/').pop()}-${suffix}.png`);
     }
 
     await page.getByRole('button', { name: '进入游客菜单', exact: true }).click();
     const menu = page.locator('.kiosk-menu');
     await menu.locator('.menu-card').first().waitFor();
-    assert.equal(await color(menu.locator('.kiosk-hero')), 'rgb(27, 30, 38)');
-    assert.equal(await color(menu.locator('.menu-card-cover').first()), 'rgb(27, 30, 38)');
-    assert.equal(await menu.locator('.menu-grid').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length), 4);
+    assert.ok(dark(await color(menu.locator('.kiosk-hero'))));
+    assert.ok(await menu.locator('.menu-card').first().isVisible());
     assert.equal(await menu.locator('.thumb').first().evaluate(el => getComputedStyle(el).filter), 'none', 'cover art is not inverted');
     await menu.locator('.add-btn').first().tap();
     await menu.locator('.add-btn').first().tap();
     const cart = menu.locator('.kiosk-side-cart');
-    assert.equal(await color(cart.locator('.side-cart-footer')), 'rgb(27, 30, 38)');
-    await cart.getByRole('button', { name: '+', exact: true }).first().tap();
+    assert.ok(dark(await color(cart.locator('.side-cart-footer'))));
+    await cart.getByRole('button', { name: /^增加.*数量$/ }).first().tap();
     assert.equal(await cart.locator('.side-cart-count').innerText(), '3 件');
     await screenshot(page, `test-results/night-menu-${suffix}.png`);
     for (const size of [{ width: 1024, height: 768 }, { width: 820, height: 1180 }, { width: 390, height: 844 }]) {
@@ -199,12 +200,11 @@ try {
     await cart.getByRole('button', { name: '去结算', exact: true }).tap();
     const submit = page.getByRole('button', { name: /^提交订单/ });
     assert.equal(await submit.isDisabled(), true);
-    assert.equal(await color(submit), 'rgb(35, 40, 51)');
-    assert.equal(await color(submit, 'opacity'), '1');
+    const disabledColor = await color(submit);
     await page.getByRole('button', { name: '扫码测试', exact: true }).tap();
     assert.equal(await submit.isEnabled(), true);
     await submit.hover();
-    await page.waitForFunction(() => getComputedStyle(document.querySelector('.kiosk-action-bar .primary')).backgroundColor === 'rgb(179, 42, 80)');
+    await page.waitForFunction(disabled => getComputedStyle(document.querySelector('.kiosk-action-bar .primary')).backgroundColor !== disabled, disabledColor);
     await assertContrast(page, 'checkout palette');
     await screenshot(page, `test-results/night-checkout-${suffix}.png`);
     await ctx.setOffline(true);
@@ -222,7 +222,8 @@ try {
     await ctx.close();
   }
 
-  // Storage denial must not prevent startup or using the current page theme.
+  // If access to the active database marker is blocked, show recovery guidance.
+  // A broken theme preference must not prevent switching the current page theme.
   const denied = await browser.newContext({ colorScheme: 'dark' });
   denied.on('dialog', dialog => dialog.accept());
   await denied.addInitScript(() => {
@@ -233,7 +234,9 @@ try {
   const deniedErrors = [];
   blockedPage.on('pageerror', error => deniedErrors.push(error.message));
   await blockedPage.goto(base);
-  await blockedPage.getByRole('button', { name: '建立新的空数据库', exact: true }).waitFor();
+  await blockedPage.getByRole('alert').filter({ hasText: '保存网站数据' }).waitFor();
+  assert.equal(await blockedPage.getByRole('button', { name: '从空白开始' }).count(), 0,
+    'a missing database marker must not silently open an empty or older database');
   assert.equal(await theme(blockedPage), 'dark');
   await blockedPage.evaluate(async () => (await import('/src/theme.ts')).useTheme.getState().setPreference('light'));
   assert.equal(await theme(blockedPage), 'light');

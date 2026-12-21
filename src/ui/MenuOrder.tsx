@@ -56,9 +56,9 @@ export default function MenuOrder({ eventId, items, onClose, onSaved }: {
         setBusy(true); setError(null);
         try { await saveMenuOrder(eventId, draft.map(item => item.variant_id)); onSaved(); }
         catch (e) { setError(errorMessage(e)); setBusy(false); }
-      }}>{busy ? '保存中…' : '保存顺序'}</button>
+      }}>{busy && <span className="spinner" />}保存顺序</button>
     </div>
-    <p className="muted">长按商品后拖动；靠近上下边缘可滚动。也可用前移、后移按钮。顺序仅应用于本场展会。</p>
+    <p className="muted">长按拖动，或用「前移」「后移」调整。只影响本场菜单。</p>
     <ErrorBox message={error} />
     <div className="menu-order-scroll" ref={area}>
       <div className="menu-grid">{draft.map((item, index) => <div key={item.variant_id} data-order-id={item.variant_id}

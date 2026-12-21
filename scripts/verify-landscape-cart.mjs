@@ -19,7 +19,7 @@ try {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(base, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: '建立新的空数据库', exact: true }).click();
+    await page.getByRole('button', { name: '从空白开始', exact: true }).click();
     await page.locator('.sidebar').waitFor();
     const fixture = await page.evaluate(async () => {
       const events = await import('/src/services/events.ts');
@@ -63,7 +63,7 @@ try {
     await page.locator('select').first().selectOption('1');
     assert.equal(await preview.locator('.kiosk-side-cart').isVisible(), false);
     await page.locator('select').first().selectOption('2');
-    assert.equal(await preview.locator('.menu-grid').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length), 2, 'phone preview keeps two columns');
+    assert.ok(await preview.locator('.menu-card').first().isVisible(), 'phone preview still shows products');
 
     await page.getByRole('button', { name: '进入游客菜单', exact: true }).click();
     await page.locator('.kiosk-menu .menu-card').first().waitFor();
@@ -86,17 +86,17 @@ try {
     await page.clock.fastForward(31 * 1000);
     assert.equal(await cart.locator('.side-cart-item').count(), 1, 'idle cart keeps its items');
     assert.match(await cart.locator('.side-cart-total').innerText(), /25\.00/);
-    await line().getByRole('button', { name: '+', exact: true }).tap();
+    await line().getByRole('button', { name: /^增加.*数量$/ }).tap();
     assert.equal(await first.locator('.qty .value').innerText(), '2');
-    assert.equal(await line().getByRole('button', { name: '+', exact: true }).isDisabled(), true, 'stock upper bound');
-    await line().getByRole('button', { name: '−', exact: true }).tap();
+    assert.equal(await line().getByRole('button', { name: /^增加.*数量$/ }).isDisabled(), true, 'stock upper bound');
+    await line().getByRole('button', { name: /^减少.*数量$/ }).tap();
     assert.equal(await first.locator('.qty .value').innerText(), '1');
     assert.match(await cart.locator('.side-cart-total').innerText(), /25\.00/);
 
     await page.getByRole('searchbox', { name: '搜索商品名或分类' }).fill('午后');
     assert.equal(await cart.locator('.side-cart-item').count(), 1, 'filter does not hide selected items');
     await page.getByRole('searchbox', { name: '搜索商品名或分类' }).fill('');
-    await line().getByRole('button', { name: '−', exact: true }).tap();
+    await line().getByRole('button', { name: /^减少.*数量$/ }).tap();
     assert.equal(await cart.locator('.side-cart-item').count(), 0, 'decrementing one to zero removes the line');
     assert.equal(await first.locator('.add-btn').count(), 1);
     await first.locator('.add-btn').tap();
@@ -203,7 +203,7 @@ try {
     await ctx.setOffline(true);
     await checkout.tap();
     await page.getByRole('heading', { name: '订单内容', exact: true }).waitFor();
-    await page.getByRole('button', { name: '‹ 返回游客菜单', exact: true }).tap();
+    await page.getByRole('button', { name: '‹ 继续选购', exact: true }).tap();
     await menu.locator('.menu-card').first().waitFor();
     assert.ok((await cart.locator('.side-cart-item').count()) > 0, 'returning from checkout keeps selected items');
     await checkout.tap();

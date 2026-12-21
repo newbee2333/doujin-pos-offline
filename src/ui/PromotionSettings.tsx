@@ -13,7 +13,7 @@ import { AssetImage, ConfirmDialog, ErrorBox, Modal, Spinner, useAsync } from '.
 export default function PromotionSettings({ eventId, currency, disabled }: { eventId: string; currency: Currency; disabled: boolean }) {
   const state = useAsync(() => getPromotions(eventId), [eventId]);
   return <section className="card promotion-settings promotion-entry">
-    <div><h2>优惠活动</h2><p className="small muted">看封面选商品，设置单件、整类优惠或满减。</p>
+    <div><h2>优惠活动</h2>
       {state.data && <span className="small muted">{Object.keys(state.data.prices).length} 项活动价 · {state.data.tiers.length ? state.data.tiers.map(t => `满 ${formatAmountOnly(t.threshold, currency)} 减 ${formatAmountOnly(t.reduction, currency)}`).join(' / ') : '未设置满减'}</span>}
       <ErrorBox message={state.error}/>
     </div>
@@ -53,7 +53,7 @@ function PromotionForm({ data, eventId, currency, disabled }: {
   const products = new Map(data.products.map(p => [p.id, p]));
   const available = data.configs.filter(c => c.enabled && !c.archived && c.product_type !== 'gift');
   const inCategory = available.filter(c => !category || products.get(c.product_id)?.category_id === category);
-  const rows = inCategory.filter(c => (!onlyDiscounted || !!rules.prices[c.variant_id]) && `${c.product_name} ${c.variant_name} ${c.sku ?? ''}`.toLowerCase().includes(keyword.toLowerCase()));
+  const rows = inCategory.filter(c => (!onlyDiscounted || !!rules.prices[c.variant_id]) && `${c.product_name} ${c.variant_name} ${c.sku ?? ''}`.toLowerCase().includes(keyword.trim().toLowerCase()));
   const selectable = rows.filter(c => c.event_price_minor !== null).map(c => c.variant_id);
   const categoryTargets = inCategory.filter(c => c.event_price_minor !== null).map(c => c.variant_id);
   const dirty = fingerprint(rules, tiers) !== fingerprint(savedRules, tierDrafts(savedRules, currency));
@@ -90,7 +90,21 @@ function PromotionForm({ data, eventId, currency, disabled }: {
         if (adj.kind === 'price' && adj.value > cfg.event_price_minor) continue;
         cleanPrices[id] = adj;
       }
-      await savePromotions(eventId, { ...rules, prices: cleanPrices, tiers: tiers.map(t => ({ threshold: parseAmountToMinor(t.threshold, currency), reduction: parseAmountToMinor(t.reduction, currency) })) });
+      const eligible = rules.eligible?.filter(id => availableMap.get(id)?.event_price_minor != null) ?? null;
+      if (tiers.length && eligible?.length === 0) {
+        throw new Error('请指定参加满减的商品，或勾选「全部商品参加」。');
+      }
+      const nextTiers = tiers.map((t, index) => {
+        try {
+          const threshold = parseAmountToMinor(t.threshold, currency);
+          const reduction = parseAmountToMinor(t.reduction, currency);
+          if (reduction === 0) throw new Error('减免金额要大于 0');
+          return { threshold, reduction };
+        } catch (e) {
+          throw new Error(`第 ${index + 1} 档满减，${errorMessage(e)}`);
+        }
+      });
+      await savePromotions(eventId, { ...rules, eligible, prices: cleanPrices, tiers: nextTiers });
       const next = await getPromotions(eventId);
       setRules(next); setSavedRules(next); setTiers(tierDrafts(next, currency));
     } catch (e) { setError(errorMessage(e)); }
@@ -101,50 +115,50 @@ function PromotionForm({ data, eventId, currency, disabled }: {
       <legend className="sr-only">本场优惠配置</legend>
       <div className="promotion-workspace-body">
         <section className="promotion-catalog" aria-label="优惠商品目录">
-          <div className="promotion-catalog-tools"><input type="search" aria-label="搜索活动商品" placeholder="搜索商品名 / 规格 / SKU" value={keyword} onChange={e => setKeyword(e.target.value)}/><label className="check"><input type="checkbox" checked={onlyDiscounted} onChange={e => setOnlyDiscounted(e.target.checked)}/>只看已优惠</label></div>
+          <div className="promotion-catalog-tools"><input type="search" aria-label="搜索活动商品" placeholder="搜商品名、规格或编号" value={keyword} onChange={e => setKeyword(e.target.value)}/><label className="check"><input type="checkbox" checked={onlyDiscounted} onChange={e => setOnlyDiscounted(e.target.checked)}/>只看已优惠</label></div>
           <div className="chip-row promotion-categories" aria-label="活动商品分类">
             <button className={`chip${!category ? ' active' : ''}`} aria-pressed={!category} onClick={() => setCategory('')}>全部 <small>{available.length}</small></button>
             {activeCategories.map(cat => <button key={cat.id} className={`chip${category === cat.id ? ' active' : ''}`} aria-pressed={category === cat.id} onClick={() => setCategory(cat.id)}>{cat.name} <small>{available.filter(c => products.get(c.product_id)?.category_id === cat.id).length}</small></button>)}
           </div>
-          <div className="promotion-selection-row"><span className="small muted">{rows.length} 项 · 点封面改价，勾选后批量设置</span><div className="row wrap"><button className="small" disabled={!selectable.length} onClick={() => setSelected([...new Set([...selected, ...selectable])])}>选择当前结果</button>{category && <button className="small primary" disabled={!categoryTargets.length} onClick={() => setEditing({ ids: categoryTargets, scope: `${data.categories.find(c => c.id === category)?.name ?? '当前分类'} · 共 ${categoryTargets.length} 个规格`, batch: true })}>整类优惠</button>}</div></div>
-          {!rows.length ? <div className="card promotion-empty"><strong>{available.length ? '没有匹配的商品' : '还没有可设置优惠的商品'}</strong><p className="small muted">{available.length ? '试试其他分类或清除搜索条件。' : '请先在展会配置中添加并上架商品；赠品不设置活动价。'}</p><Link to="/staff/events">前往展会配置</Link></div> : <div className="promotion-card-grid">
+          <div className="promotion-selection-row"><span className="small muted">{rows.length} 个规格 · 选中多款可批量改价</span><div className="row wrap"><button className="small" disabled={!selectable.length} onClick={() => setSelected([...new Set([...selected, ...selectable])])}>选择当前结果</button>{category && <button className="small primary" disabled={!categoryTargets.length} onClick={() => setEditing({ ids: categoryTargets, scope: `${data.categories.find(c => c.id === category)?.name ?? '当前分类'} · 共 ${categoryTargets.length} 个规格`, batch: true })}>整类优惠</button>}</div></div>
+          {!rows.length ? <div className="card promotion-empty"><strong>{available.length ? '没有匹配的商品' : '还没有可设置优惠的商品'}</strong><p className="small muted">{available.length ? '试试其他分类或清除搜索条件。' : '请先到「展会配置」上架商品。赠品不参加优惠。'}</p><Link to="/staff/events">前往展会配置</Link></div> : <div className="promotion-card-grid">
             {rows.map(c => {
               const product = products.get(c.product_id), adjustment = rules.prices[c.variant_id], base = c.event_price_minor;
               const price = base === null ? null : automaticUnit(base, adjustment), picked = selected.includes(c.variant_id);
               const eligible = rules.eligible === null || rules.eligible.includes(c.variant_id);
               return <article className={`menu-card menu-card-cover promotion-card${picked ? ' picked' : ''}`} key={c.variant_id} aria-label={`${c.product_name} · ${c.variant_name}`}>
-                <label className="promotion-pick" title="选择后可批量设置优惠"><input type="checkbox" aria-label={`选择 ${c.product_name} · ${c.variant_name}`} disabled={base === null} checked={picked} onChange={e => setSelected(e.target.checked ? [...selected, c.variant_id] : selected.filter(id => id !== c.variant_id))}/><span className="sr-only">选择商品</span></label>
+                <label className="promotion-pick"><input type="checkbox" aria-label={`选择 ${c.product_name} · ${c.variant_name}`} disabled={base === null} checked={picked} onChange={e => setSelected(e.target.checked ? [...selected, c.variant_id] : selected.filter(id => id !== c.variant_id))}/><span className="sr-only">选择商品</span></label>
                 {adjustment && <span className="promotion-card-tag">{discountLabel(adjustment)}</span>}
                 <button className="menu-card-info" aria-label={`设置 ${c.product_name} · ${c.variant_name} 优惠`} disabled={base === null} onClick={() => setEditing({ ids: [c.variant_id], scope: `${c.product_name} · ${c.variant_name}`, batch: false })}>
                   <span className="thumb-wrap"><AssetImage assetId={product?.cover_asset_id} alt={c.product_name}/></span><span className="caption"><span className="name">{c.product_name}</span><span className="sub">{[c.category_name, c.variant_name !== '默认规格' ? c.variant_name : null].filter(Boolean).join(' · ') || '默认规格'}</span></span>
                 </button>
-                <button className="promotion-card-price" aria-label={`修改 ${c.product_name} · ${c.variant_name} 优惠价`} disabled={base === null} onClick={() => setEditing({ ids: [c.variant_id], scope: `${c.product_name} · ${c.variant_name}`, batch: false })}><span className="tiny muted">{adjustment ? '活动价' : '本场价'}</span><span className="price">{price === null ? '未定价' : formatAmountOnly(price, currency)} <small>{currency}</small></span><span className="promotion-original tiny muted">{adjustment && base !== null ? <del>原价 {formatAmountOnly(base, currency)}</del> : base === null ? '先设置本场价格' : '点此设置优惠'}</span></button>
+                <button className="promotion-card-price" aria-label={`修改 ${c.product_name} · ${c.variant_name} 优惠价`} disabled={base === null} onClick={() => setEditing({ ids: [c.variant_id], scope: `${c.product_name} · ${c.variant_name}`, batch: false })}><span className="tiny muted">{adjustment ? '活动价' : '本场价'}</span><span className="price">{price === null ? '未定价' : formatAmountOnly(price, currency)} <small>{currency}</small></span><span className="promotion-original tiny muted">{adjustment && base !== null ? <del>原价 {formatAmountOnly(base, currency)}</del> : base === null ? '先设置本场价格' : '设置优惠'}</span></button>
                 {!!tiers.length && <span className="tiny promotion-card-scope">{eligible ? '参与满减' : '不参与满减'}</span>}
               </article>;
             })}
           </div>}
         </section>
         <aside className="promotion-rules card" aria-label="满减设置">
-          <div><h2>满减</h2><p className="small muted">达到门槛后自动减免，和商品优惠一起生效。</p></div>
-          <label className="check"><input type="checkbox" checked={rules.eligible === null} onChange={e => setRules({ ...rules, eligible: e.target.checked ? null : [] })}/>全部非赠品商品参与</label>
-          {rules.eligible !== null && <div className="promotion-scope"><strong className="small">已指定 {rules.eligible.length} 个规格</strong><button className="small" disabled={!selected.length} onClick={() => setRules({ ...rules, eligible: [...selected] })}>使用当前勾选商品</button><p className="tiny muted">先在左侧勾选，再点此按钮替换参与范围。</p></div>}
-          {!tiers.length && <p className="small muted">尚未设置满减。例：满 150 减 20。</p>}
+          <div><h2>满减</h2><p className="small muted">按活动折后价算满减，每单只减最高一档。</p></div>
+          <label className="check"><input type="checkbox" checked={rules.eligible === null} onChange={e => setRules({ ...rules, eligible: e.target.checked ? null : [] })}/>全部商品参加（赠品除外）</label>
+          {rules.eligible !== null && <div className="promotion-scope"><strong className="small">已指定 {rules.eligible.length} 个规格</strong><button className="small" disabled={!selected.length} onClick={() => setRules({ ...rules, eligible: [...selected] })}>用所选商品</button><p className="tiny muted">重新指定会替换原先的参加名单。</p></div>}
+          {!tiers.length && <p className="small muted">{currency === 'CNY' ? '例如满 150 元减 20 元' : '例如满 3000 日元减 500 日元'}</p>}
           {tiers.map((tier, index) => <div className="promotion-tier" key={index}><label><span>满（{currency === 'CNY' ? '元' : '日元'}）</span><input aria-label={`满减门槛${index + 1}`} inputMode="decimal" value={tier.threshold} onChange={e => setTiers(tiers.map((v, i) => i === index ? { ...v, threshold: e.target.value } : v))}/></label><label><span>减</span><input aria-label={`满减金额${index + 1}`} inputMode="decimal" value={tier.reduction} onChange={e => setTiers(tiers.map((v, i) => i === index ? { ...v, reduction: e.target.value } : v))}/></label><button className="small ghost" aria-label={`删除第${index + 1}档`} onClick={() => setTiers(tiers.filter((_, i) => i !== index))}>删除</button></div>)}
           <button onClick={() => setTiers([...tiers, { threshold: '', reduction: '' }])}>＋ 添加满减档位</button>
-          <details className="promotion-explanation"><summary className="small">门槛怎么算？</summary><p className="tiny muted">按参与商品的活动折后价 × 数量判断，摊主临时人工降价不改变资格。每单取达到的最高一档，不累加；实际减免最多减至参与商品为零元。套装按套装价计算，不重复计算成分。</p></details>
+          <details className="promotion-explanation"><summary className="small">门槛怎么算？</summary><p className="tiny muted">{currency === 'CNY' ? '原价 100 元打八折，按 80 元算。' : '原价 1000 日元打八折，按 800 日元算。'}临时改价不影响满减门槛。套装按整套价格算。减免不超过参与商品的合计金额。</p></details>
         </aside>
       </div>
       <div className="promotion-save-bar">
         {!!selected.length && <div className="promotion-batch"><div><strong>已选 {selected.length} 项</strong>{outsideSelection > 0 && <span className="tiny muted">含筛选外 {outsideSelection} 项</span>}</div><button className="primary" onClick={() => setEditing({ ids: selected, scope: `勾选商品 · 共 ${selected.length} 个规格${outsideSelection ? `（含筛选外 ${outsideSelection} 项）` : ''}`, batch: true })}>批量设置优惠</button><button className="small ghost" onClick={() => setSelected([])}>清除选择</button></div>}
         <ErrorBox message={error}/>
-        <div className="promotion-save-actions"><span role="status" className={`small ${dirty ? 'promotion-unsaved' : 'muted'}`}>{disabled ? '已收摊 · 重新打开后可修改' : dirty ? '有未保存的修改 · 保存后才生效' : '本场优惠已保存'}</span><span className="spacer"/><button disabled={!dirty} onClick={() => setResetting(true)}>放弃修改</button><button className="primary" disabled={!dirty} onClick={save}>{busy ? '保存中…' : '保存本场优惠'}</button></div>
+        <div className="promotion-save-actions"><span role="status" className={`small ${dirty ? 'promotion-unsaved' : 'muted'}`}>{disabled ? '已收摊 · 重新打开后可修改' : dirty ? '修改尚未生效' : '本场优惠已保存'}</span><span className="spacer"/><button disabled={!dirty} onClick={() => setResetting(true)}>放弃修改</button><button className="primary" disabled={!dirty} onClick={save}>{busy && <span className="spinner" />}保存本场优惠</button></div>
       </div>
     </fieldset>
     {editing && <ProductPriceDialog rows={available.filter(c => editing.ids.includes(c.variant_id))} scope={editing.scope} batch={editing.batch} products={products} currency={currency} rules={rules} onClose={() => setEditing(null)} onApply={adjustment => {
       const prices = { ...rules.prices }; editing.ids.forEach(id => { prices[id] = adjustment; }); setRules({ ...rules, prices }); setEditing(null); setError(null);
     }} onRestore={() => { restore(editing.ids); setEditing(null); }}/ >}
     {resetting && <ConfirmDialog title="放弃本次修改？" message="商品活动价和满减将恢复到上次保存的设置。" confirmText="放弃修改" onCancel={() => setResetting(false)} onConfirm={() => { setRules(savedRules); setTiers(tierDrafts(savedRules, currency)); setError(null); setResetting(false); }}/ >}
-    {leaving && <ConfirmDialog title="还有未保存的优惠" message="离开会放弃本次修改。先留在此页保存，或放弃修改后离开。" confirmText="放弃并离开" onCancel={() => setLeaving(null)} onConfirm={() => navigate(leaving)}/ >}
+    {leaving && <ConfirmDialog title="还有未保存的优惠" message="离开后，本次修改会丢失。" confirmText="放弃并离开" onCancel={() => setLeaving(null)} onConfirm={() => navigate(leaving)}/ >}
   </>;
 }
 
@@ -179,20 +193,19 @@ function ProductPriceDialog({ rows, scope, batch, products, currency, rules, onC
     for (const c of rows) { if (c.event_price_minor === null) throw new Error(`「${c.product_name}」需要先设置本场价格`); try { adjustedUnit(c.event_price_minor, adjustment); } catch (e) { throw new Error(`「${c.product_name}」：${errorMessage(e)}`); } }
   } catch (e) { error = errorMessage(e); }
   return <Modal title={batch ? '批量设置优惠' : '设置商品优惠'} onClose={onClose} className="promotion-price-dialog" actions={<><button className="ghost" onClick={onClose}>取消</button><button className="primary" disabled={!!error || !adjustment || !rows.length} onClick={() => adjustment && onApply(adjustment)}>应用优惠</button></>}>
-    <div className="promotion-target-summary"><span className="tiny muted">作用范围</span><strong>{scope}</strong>{!single && <span className="tiny muted">{existing ? '已回填这批商品相同的优惠设置' : '每件商品按自己的本场原价计算'}</span>}</div>
-    {single ? <div className="promotion-dialog-product"><AssetImage assetId={products.get(rows[0].product_id)?.cover_asset_id} alt={rows[0].product_name}/><div><strong>{rows[0].product_name}</strong><p className="small muted">{rows[0].variant_name}</p><span className="small">本场原价 {formatMoney(rows[0].event_price_minor ?? 0, currency)}</span></div></div> : <p className="small muted">统一应用到这 {rows.length} 个规格。每个商品按自己的本场原价计算折扣。</p>}
+    <div className="promotion-target-summary"><span className="tiny muted">优惠商品</span><strong>{scope}</strong></div>
+    {single ? <div className="promotion-dialog-product"><AssetImage assetId={products.get(rows[0].product_id)?.cover_asset_id} alt={rows[0].product_name}/><div><strong>{rows[0].product_name}</strong><p className="small muted">{rows[0].variant_name}</p><span className="small">本场原价 {formatMoney(rows[0].event_price_minor ?? 0, currency)}</span></div></div> : <p className="small muted">{kind === 'rate' ? '各款商品按自己的本场原价打折。' : '所选商品将使用同一个优惠单价。'}</p>}
     <div className="seg promotion-price-method" aria-label="优惠方式"><button className={`seg-item${kind === 'price' ? ' active' : ''}`} aria-pressed={kind === 'price'} onClick={() => setKind('price')}>优惠单价</button><button className={`seg-item${kind === 'rate' ? ' active' : ''}`} aria-pressed={kind === 'rate'} onClick={() => setKind('rate')}>打几折</button></div>
     <div className="field">
       <label htmlFor={inputId}>{kind === 'price' ? `优惠后单价（${currency === 'CNY' ? '元' : '日元'}）` : '折扣（折）'}</label>
       <div className={kind === 'rate' ? 'qty promotion-rate-stepper' : undefined}>
         {kind === 'rate' && <button type="button" aria-label="减少一折" disabled={stepRate === null || stepRate <= 0} onClick={() => changeRate(-1)}>−</button>}
-        <input id={inputId} autoFocus aria-label="活动优惠值" inputMode="decimal" value={value} onFocus={e => e.currentTarget.select()} onChange={e => setValue(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && !error && adjustment) { e.preventDefault(); onApply(adjustment); } }} placeholder={kind === 'rate' ? '10 折起算，也可直接输入' : '输入优惠后的每件价格'}/>
+        <input id={inputId} autoFocus aria-label="活动优惠值" inputMode="decimal" value={value} onFocus={e => e.currentTarget.select()} onChange={e => setValue(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && !error && adjustment) { e.preventDefault(); onApply(adjustment); } }} placeholder={kind === 'rate' ? '如 8.5 表示八五折' : currency === 'CNY' ? '如 19.90' : '如 1000'}/>
         {kind === 'rate' && <button type="button" aria-label="增加一折" disabled={stepRate === null || stepRate >= 10} onClick={() => changeRate(1)}>+</button>}
       </div>
     </div>
-    {!value.trim() && <p className="small muted">{kind === 'price' ? '输入优惠后单价，查看每件省多少钱。' : '点减号从 10 折开始调整，或直接输入折扣。'}</p>}
     <ErrorBox message={error}/>
     {!error && adjustment && <div className="promotion-price-preview" aria-label="优惠价格预览">{rows.map(c => { const price = adjustedUnit(c.event_price_minor!, adjustment!); return <div key={c.variant_id}><div><strong className="small">{c.product_name}</strong><span className="tiny muted">{c.variant_name}</span></div><div><del className="tiny muted">原价 {formatMoney(c.event_price_minor!, currency)}</del><strong className="price">→ {formatMoney(price, currency)}</strong><span className="tiny muted">每件省 {formatMoney(c.event_price_minor! - price, currency)}</span></div></div>; })}</div>}
-    <button className="small ghost" onClick={onRestore}>恢复{single ? '本商品' : '这批商品'}的本场原价</button><p className="tiny muted">应用后可在卡片上核对，点页面底部「保存本场优惠」才正式生效。</p>
+    <button className="small ghost" onClick={onRestore}>恢复本场原价</button><p className="tiny muted">保存本场优惠后，顾客才能看到新价格。</p>
   </Modal>;
 }

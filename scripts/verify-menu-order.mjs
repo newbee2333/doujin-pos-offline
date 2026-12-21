@@ -10,7 +10,7 @@ ctx.on('dialog', d => d.accept());
 const ids = () => page.locator('[data-order-id]').evaluateAll(nodes => nodes.map(node => node.dataset.orderId));
 try {
   await page.goto(process.env.SMOKE_BASE ?? 'http://127.0.0.1:5201/');
-  await page.getByRole('button', { name: '建立新的空数据库', exact: true }).click();
+  await page.getByRole('button', { name: '从空白开始', exact: true }).click();
   await page.locator('.sidebar').waitFor();
   const eventId = await page.evaluate(async () => {
     const e = await import('/src/services/events.ts');

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   BrowserRouter,
   Navigate,
@@ -20,9 +20,9 @@ import {
 } from './store';
 import { getEvent } from './services/events';
 import { countPendingOrders } from './services/orders';
-import { getCurrentEventId, isPinSet, setPin, verifyPin } from './services/system';
+import { resolveCurrentEventId, isPinSet, setPin, verifyPin } from './services/system';
 import type { Event as BoothEvent } from './domain/types';
-import { ErrorBox, PinPad, SetPinFlow, Spinner } from './ui/components';
+import { ErrorBox, Modal, PinPad, SetPinFlow, Spinner } from './ui/components';
 import SetupPage from './ui/pages/Setup';
 import HomePage from './ui/pages/Home';
 import HelpPage from './ui/pages/Help';
@@ -62,13 +62,8 @@ function BootScreen() {
   return (
     <div className="center-page">
       <div className="card">
-        <h2>{stage === 'error' ? '离线数据库启动失败' : '正在准备离线数据库'}</h2>
-        <p className="muted small">
-          {stage === 'error'
-            ? '未能完成本机数据库初始化，你可以点击重试或检查浏览器存储权限。'
-            : '正在检查浏览器和持久化状态，并打开本机数据库。'}
-        </p>
-        {error ? <ErrorBox message={error} /> : <Spinner label="检查中…" />}
+        <h2>{stage === 'error' ? '无法打开本机数据' : '正在打开 Doujin POS'}</h2>
+        {error ? <ErrorBox message={error} /> : <Spinner label="正在读取商品和订单…" />}
         {stage === 'error' ? (
           <button className="primary" onClick={bootstrap}>
             重试
@@ -93,7 +88,7 @@ function BlockedScreen() {
     <div className="center-page">
       <div className="card">
         <h2>当前环境不能营业</h2>
-        <p className="small muted">当前打开方式或浏览器不支持本机数据保存。请通过正式发布链接打开应用；仍无法使用时，可展开技术详情提供给维护者排查。</p>
+        <p className="small muted">请复制网址，用系统浏览器、Chrome 或 Edge 打开，避开无痕模式。换浏览器后，原来的数据需要从备份与恢复。</p>
         <details>
           <summary>查看技术详情</summary>
           <p className="small muted">
@@ -139,14 +134,10 @@ function DeclinedLimitedScreen() {
   return (
     <div className="center-page">
       <div className="card">
-        <h2>未进入营业模式</h2>
-        <p className="small muted">
-          浏览器没有授予持久化存储权限，而你没有选择受限营业，所以没有打开数据库。
-          这不影响换台设备或换种方式继续——你的数据没有被改动。
-        </p>
-        <p className="small muted">受限营业意味着本机数据有被浏览器回收的可能。</p>
+        <h2>未打开营业数据</h2>
+        <p className="small muted">设备空间不足时，浏览器可能会清理数据。继续使用时请记得导出备份。</p>
         <button className="primary" onClick={bootstrap}>
-          返回并重新选择
+          重新选择
         </button>
       </div>
     </div>
@@ -159,7 +150,7 @@ function AnotherWindowScreen() {
     <div className="center-page">
       <div className="card">
         <h2>Doujin POS 已在另一个窗口运行</h2>
-        <p className="small muted">请切换至已有窗口操作。同一浏览器同时只能有一个可写数据库实例。</p>
+        <p className="small muted">请回到原来的窗口继续操作，或关闭它后重试。</p>
         <button className="primary" onClick={bootstrap}>
           重试
         </button>
@@ -182,6 +173,7 @@ function useBootstrap() {
       if (
         !capabilities.secureContext ||
         !capabilities.webAssembly ||
+        !capabilities.worker ||
         !capabilities.crossOriginIsolated ||
         !capabilities.sharedArrayBuffer ||
         !capabilities.opfs
@@ -200,20 +192,23 @@ function useBootstrap() {
       setDiagnostics({ ownershipReason: activeOwnership.reason });
       const persistence = await requestPersistence();
       setDiagnostics({ persistence });
-      if (!persistence.granted) {
+      let acknowledged = false;
+      try { acknowledged = sessionStorage.getItem('doujin-pos:storage-notice') === '1'; } catch { /* 询问本次 */ }
+      if (!persistence.granted && !acknowledged) {
         const confirmed = window.confirm(
-          '浏览器未授予持久化存储权限。本机数据可能被系统回收。\n\n选择「确定」进入受限营业模式，选择「取消」退出。'
+          '设备空间不足时，浏览器可能会清理本机数据。请在收摊后导出备份。\n\n继续使用 Doujin POS 吗？'
         );
         if (!confirmed) {
           releaseActiveOwnership();
           setStage('declined-limited');
           return;
         }
-        useApp.getState().setLimitedMode(true);
+        try { sessionStorage.setItem('doujin-pos:storage-notice', '1'); } catch { /* 刷新时再次询问 */ }
       }
+      useApp.getState().setLimitedMode(!persistence.granted);
       const status = await openDatabase(readStoredSlot());
       setDbStatus(status);
-      const eventId = await getCurrentEventId();
+      const eventId = await resolveCurrentEventId();
       setCurrentEvent(eventId || null);
       setStage('ready');
     } catch (e) {
@@ -223,7 +218,7 @@ function useBootstrap() {
   }, [setCurrentEvent, setDbStatus, setDiagnostics, setStage]);
 }
 
-function StaffGuard({ children }: { children: React.ReactNode }) {
+function StaffGuard({ children, setupHome = false }: { children: React.ReactNode; setupHome?: boolean }) {
   const unlocked = useApp((s) => s.staffUnlocked);
   const unlockStaff = useApp((s) => s.unlockStaff);
   const datasetId = useApp((s) => s.dbStatus?.datasetId ?? null);
@@ -256,18 +251,19 @@ function StaffGuard({ children }: { children: React.ReactNode }) {
   if (needSetup === null) {
     return (
       <div className="center-page">
-        <Spinner label="检查后台锁定状态…" />
+        <Spinner label="正在打开后台…" />
       </div>
     );
   }
 
+  if (needSetup && setupHome) return <>{children}</>;
   if (needSetup) {
     return (
       <div className="center-page">
         <div className="card">
           <h2>设置后台密码</h2>
           <p className="small muted">
-            后台密码为 4～8 位数字，用于防止游客误触后台，不能代替设备锁屏密码。请妥善保管。
+            请记好密码。进入后台时需要输入，忘记后无法找回。
           </p>
           <ErrorBox message={error} />
           <SetPinFlow
@@ -313,16 +309,13 @@ function Sidebar({ pendingCount }: { pendingCount: number }) {
   const lockStaff = useApp((s) => s.lockStaff);
   const limited = useApp((s) => s.limitedMode);
   const staffUnlocked = useApp((s) => s.staffUnlocked);
-  return (
-    <nav className="sidebar">
-      <div className="brand">
-        <span className="brand-stamp" aria-hidden="true">D</span>
-        <span className="brand-text">
-          <strong>Doujin POS</strong>
-          <small>同人摊位工作台</small>
-        </span>
-      </div>
-
+  const location = useLocation();
+  const nav = useRef<HTMLElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    nav.current?.querySelector('a.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [location.pathname]);
+  const links = <>
       <div className="sidebar-scroll">
         <NavLink to="/" className={({ isActive }) => (isActive ? 'active' : '')} end>
           <span>展会主页</span>
@@ -344,7 +337,7 @@ function Sidebar({ pendingCount }: { pendingCount: number }) {
           <div className="nav-label">经营</div>
           <NavLink to="/staff/pending" className={({ isActive }) => (isActive ? 'active' : '')}>
             <span>待付款</span>
-            {pendingCount > 0 ? (
+            {staffUnlocked && pendingCount > 0 ? (
               <span className="nav-badge" aria-label={`${pendingCount} 笔待付款`}>
                 {pendingCount}
               </span>
@@ -374,10 +367,10 @@ function Sidebar({ pendingCount }: { pendingCount: number }) {
         <div className="nav-group">
           <div className="nav-label">收摊</div>
           <NavLink to="/staff/reports" className={({ isActive }) => (isActive ? 'active' : '')}>
-            <span>报表收摊</span>
+            <span>报表与收摊</span>
           </NavLink>
           <NavLink to="/staff/backup" className={({ isActive }) => (isActive ? 'active' : '')}>
-            <span>备份恢复</span>
+            <span>备份与恢复</span>
           </NavLink>
           <NavLink to="/settings" className={({ isActive }) => (isActive ? 'active' : '')}>
             <span>设置</span>
@@ -389,21 +382,48 @@ function Sidebar({ pendingCount }: { pendingCount: number }) {
         <NavLink to="/help" className={({ isActive }) => (isActive ? 'active' : '')}>
           <span>说明书</span>
         </NavLink>
-        {limited ? <div className="side-note">受限营业模式</div> : null}
+        {limited ? <div className="side-note">收摊后记得备份</div> : null}
         {staffUnlocked ? (
-          <button className="small ghost" onClick={lockStaff}>
+          <button className="small ghost" onClick={() => { setExpanded(false); lockStaff(); }}>
             锁定后台
           </button>
         ) : null}
       </div>
+  </>;
+  return (<>
+    <nav className="sidebar" ref={nav} aria-label="后台导航">
+      <button type="button" className="mobile-nav-open" aria-label="全部功能" aria-haspopup="dialog"
+        aria-expanded={expanded} onClick={() => setExpanded(true)}>
+        <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
+          <path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      </button>
+      <div className="brand">
+        <span className="brand-stamp" aria-hidden="true">D</span>
+        <span className="brand-text">
+          <strong>Doujin POS</strong>
+          <small>同人摊位工作台</small>
+        </span>
+      </div>
+
+      {links}
     </nav>
-  );
+    {expanded && (
+      <Modal title="全部功能" onClose={() => setExpanded(false)} className="mobile-nav-dialog"
+        actions={<button onClick={() => setExpanded(false)}>关闭</button>}>
+        <nav aria-label="全部功能" onClick={e => {
+          if ((e.target as HTMLElement).closest('a')) setExpanded(false);
+        }}>{links}</nav>
+      </Modal>
+    )}
+  </>);
 }
 
 function Shell() {
   const location = useLocation();
   const navigate = useNavigate();
   const isKiosk = location.pathname.startsWith('/kiosk');
+  const route = useRef<HTMLDivElement>(null);
   const currentEventId = useApp((s) => s.currentEventId);
   const dataVersion = useApp((s) => s.dataVersion);
   const dbDatasetId = useApp((s) => s.dbStatus?.datasetId ?? null);
@@ -412,11 +432,14 @@ function Shell() {
   const [currentEvent, setCurrentEventData] = useState<BoothEvent | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
 
-  useEffect(() => {
-    // 进入任何游客页面时锁定后台；在游客付款页（/kiosk/order/:id）允许摊主临时输入 PIN 解锁，
-    // 但只要返回 /kiosk、/kiosk/cart 或 /kiosk/checkout 就必须重新锁定，防止浏览返回手势绕过鉴权。
-    if (isKiosk && !location.pathname.startsWith('/kiosk/order/')) {
-      useApp.getState().lockStaff();
+  useLayoutEffect(() => {
+    // 普通浏览器滚动文档，主屏幕应用滚动内部容器。切页后从标题开始核对。
+    window.scrollTo(0, 0);
+    route.current?.scrollTo(0, 0);
+    if (!isKiosk) return;
+    const state = useApp.getState();
+    if (!state.currentOrderId || location.pathname !== `/kiosk/order/${state.currentOrderId}`) {
+      state.lockStaff();
     }
   }, [isKiosk, location.pathname]);
 
@@ -473,14 +496,16 @@ function Shell() {
               </div>
             )}
             <span className="spacer" />
-            <button className="small ghost" onClick={() => confirmEnterKiosk(navigate)}>
-              进入游客菜单
-            </button>
+            {currentEvent?.status === 'active' && location.pathname !== '/' && (
+              <button className="small ghost" onClick={() => confirmEnterKiosk(navigate)}>
+                进入游客菜单
+              </button>
+            )}
           </div>
         ) : null}
-        <div className={isKiosk ? 'kiosk-route' + (location.pathname === '/kiosk' ? ' kiosk-menu-route' : '') : 'content'}>
+        <div ref={route} className={isKiosk ? 'kiosk-route' + (location.pathname === '/kiosk' ? ' kiosk-menu-route' : '') : 'content'}>
           <Routes>
-            <Route path="/" element={<HomePage />} />
+            <Route path="/" element={<StaffGuard setupHome={!currentEventId}><HomePage /></StaffGuard>} />
             <Route path="/kiosk" element={<KioskMenuPage />} />
             <Route path="/kiosk/cart" element={<KioskCartPage />} />
             <Route path="/kiosk/checkout" element={<KioskCheckoutPage />} />
@@ -490,7 +515,7 @@ function Shell() {
               path="/staff/pending"
               element={
                 <StaffGuard>
-                  <StaffPendingPage />
+                  <StaffPendingPage key={currentEventId} />
                 </StaffGuard>
               }
             />
@@ -530,7 +555,7 @@ function Shell() {
               path="/staff/orders"
               element={
                 <StaffGuard>
-                  <StaffOrdersPage />
+                  <StaffOrdersPage key={currentEventId} />
                 </StaffGuard>
               }
             />

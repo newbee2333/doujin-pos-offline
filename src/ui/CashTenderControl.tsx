@@ -1,4 +1,3 @@
-import { useMemo } from 'react';
 import { formatMoney, minorToInput, parseAmountToMinor } from '../domain/money';
 import type { Currency } from '../domain/types';
 
@@ -16,10 +15,20 @@ const QUICK_DENOMS: Record<Currency, { minor: number; label: string }[]> = {
   ]
 };
 
-/**
- * 统一的现金实收组件：摊主收银台 / 待付款 / 游客付款页摊主区共用。
- * 提供按币种适配的一键面额按钮 + 大字实时找零，减少现场反复呼出虚拟键盘。
- */
+/** 找零提示与两个收款入口共用同一份校验结果。 */
+export function checkTender(value: string, totalMinor: number, currency: Currency) {
+  if (!value.trim()) return { valid: false, label: '请填写实收金额', amount: '' };
+  try {
+    const diff = parseAmountToMinor(value, currency) - totalMinor;
+    if (diff < 0) return { valid: false, label: '实收不足', amount: `还差 ${formatMoney(-diff, currency)}` };
+    return diff > 0
+      ? { valid: true, label: '应找零', amount: formatMoney(diff, currency) }
+      : { valid: true, label: '金额正好', amount: '无需找零' };
+  } catch (e) {
+    return { valid: false, label: '输入有误', amount: e instanceof Error ? e.message : '金额格式不正确' };
+  }
+}
+
 export default function CashTenderControl({
   totalMinor,
   currency,
@@ -33,32 +42,7 @@ export default function CashTenderControl({
   onChange: (next: string, isAuto: boolean) => void;
   disabled?: boolean;
 }) {
-  const change = useMemo(() => {
-    if (!value.trim() || totalMinor <= 0) return null;
-    try {
-      const tendered = parseAmountToMinor(value, currency);
-      if (tendered < totalMinor) {
-        return {
-          danger: true,
-          label: '实收不足',
-          amount: `还差 ${formatMoney(totalMinor - tendered, currency)}`
-        };
-      }
-      const diff = tendered - totalMinor;
-      return {
-        danger: false,
-        label: diff > 0 ? '应找零' : '金额正好',
-        amount: diff > 0 ? formatMoney(diff, currency) : '无需找零'
-      };
-    } catch (e) {
-      return {
-        danger: true,
-        label: '输入有误',
-        amount: e instanceof Error ? e.message : '金额格式不正确'
-      };
-    }
-  }, [value, totalMinor, currency]);
-
+  const change = checkTender(value, totalMinor, currency);
   const denoms = QUICK_DENOMS[currency];
 
   return (
@@ -74,7 +58,7 @@ export default function CashTenderControl({
             onChange(minorToInput(totalMinor, currency), true);
           }}
         >
-          按应付金额
+          按应收填入
         </button>
       </div>
 
@@ -86,6 +70,7 @@ export default function CashTenderControl({
         onChange={(e) => onChange(e.target.value, false)}
         placeholder={currency === 'CNY' ? '0.00' : '0'}
         aria-label="实收金额"
+        aria-invalid={!change.valid}
       />
 
       <div className="cash-quick-row" role="group" aria-label="快捷面额">
@@ -102,12 +87,10 @@ export default function CashTenderControl({
         ))}
       </div>
 
-      {change ? (
-        <div className={`cash-change-banner${change.danger ? ' danger' : ''}`} role="status">
-          <span>{change.label}</span>
-          <strong>{change.amount}</strong>
-        </div>
-      ) : null}
+      <div className={`cash-change-banner${change.valid ? '' : ' danger'}`} role="status">
+        <span>{change.label}</span>
+        <strong>{change.amount}</strong>
+      </div>
     </div>
   );
 }

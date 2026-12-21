@@ -1,5 +1,6 @@
 import ReportExport from '../ReportExport';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   addCashMovement,
   getDashboard,
@@ -11,11 +12,11 @@ import {
   listSettlements,
   settleEvent
 } from '../../services/reports';
-import { getEvent } from '../../services/events';
+import { closeEvent, getEvent } from '../../services/events';
 import { formatMoney, parseAmountToMinor } from '../../domain/money';
 import { newId } from '../../domain/ids';
 import { errorMessage, useApp } from '../../store';
-import { ErrorBox, Field, Modal, Spinner, useAsync } from '../components';
+import { ConfirmDialog, ErrorBox, Field, Modal, Spinner, useAsync } from '../components';
 import type { CashMovementType, Currency } from '../../domain/types';
 
 const MOVEMENT_LABEL: Record<string, string> = {
@@ -39,6 +40,9 @@ export default function StaffReportsPage() {
   const movements = useAsync(() => (eventId ? listCashMovements(eventId) : Promise.resolve([])), [eventId]);
   const settlements = useAsync(() => (eventId ? listSettlements(eventId) : Promise.resolve([])), [eventId]);
 
+  const bump = useApp(s => s.bumpDataVersion);
+  const cashPanel = useRef<HTMLElement>(null);
+  const [closing, setClosing] = useState(false);
   const [actual, setActual] = useState('');
   const [settleNote, setSettleNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -53,7 +57,23 @@ export default function StaffReportsPage() {
   if (!eventId) return <ErrorBox message="请先选择展会" />;
   const currency: Currency = event.data?.currency ?? 'CNY';
   const statusLabel =
-    event.data?.status === 'active' ? '进行中' : event.data?.status === 'closed' ? '已收摊' : '草稿';
+    event.data?.status === 'active' ? '营业中' : event.data?.status === 'closed' ? '已收摊' : '准备中';
+
+  const pending = dash.data?.counts.pending_payment ?? 0;
+  let actualMinor: number | null = null;
+  let amountError = '';
+  if (actual.trim()) {
+    try {
+      actualMinor = parseAmountToMinor(actual, currency);
+    } catch (e) {
+      amountError = errorMessage(e);
+    }
+  }
+  const diff = actualMinor != null && cash.data ? actualMinor - cash.data.expectedMinor : null;
+  const differenceText = diff == null ? '' : diff === 0 ? '现金正好对上了' :
+    `比账面${diff > 0 ? '多' : '少'} ${formatMoney(Math.abs(diff), currency)}`;
+  const last = settlements.data?.find(s => !s.superseded);
+  const unsaved = !!actual.trim() || !!settleNote.trim();
 
   function openMovement(kind: CashMovementType, title: string) {
     setMovementModal({ kind, title });
@@ -89,7 +109,7 @@ export default function StaffReportsPage() {
     }
   }
 
-  if (dash.loading) {
+  if (dash.loading || (event.loading && !event.data)) {
     return (
       <div className="center-page">
         <Spinner label="统计中…" />
@@ -108,7 +128,37 @@ export default function StaffReportsPage() {
         ) : null}
       </div>
 
-      <ErrorBox message={dash.error} />
+      <div className="row closing-actions">
+        {pending ? <Link className="btn primary" to="/staff/pending">处理 {pending} 笔待付款</Link> :
+          event.data?.status === 'active' && <button className="primary" disabled={busy || !!dash.error} onClick={() => setClosing(true)}>收摊</button>}
+        <button onClick={() => cashPanel.current?.scrollIntoView({ block: 'start' })}>核对现金</button>
+        <button onClick={() => document.getElementById('report-export-title')?.scrollIntoView({ block: 'center' })}>查看导出选项</button>
+        {event.data?.status === 'closed' && <Link className="btn primary" to="/staff/backup">去备份</Link>}
+      </div>
+      {closing && <ConfirmDialog title="确认收摊？" busy={busy} confirmText="确认收摊"
+        onCancel={() => { setClosing(false); setError(null); }}
+        message={<>
+          <p>「{event.data?.name}」收摊后会停止接单，之后可以在「展会配置」里重新打开。</p>
+          {unsaved && <p className="notice">现金盘点还没保存。如需保留记录，请先取消收摊并保存结算。</p>}
+          {!unsaved && !last && <p className="small muted">本场还没有盘点记录，收摊后也能核对现金。</p>}
+          <ErrorBox message={error} />
+        </>}
+        onConfirm={async () => {
+          setBusy(true);
+          try {
+            await closeEvent(eventId);
+            setClosing(false);
+            setError(null);
+            bump();
+            event.reload();
+            showToast('已收摊，记得导出备份');
+          } catch (e) {
+            setError(errorMessage(e));
+          } finally {
+            setBusy(false);
+          }
+        }} />}
+      <ErrorBox message={event.error || dash.error || cash.error || movements.error || settlements.error || payments.error || consumption.error} />
       {dash.data ? (
         <section className="report-overview" aria-label="营业概览">
           <div className="report-primary">
@@ -126,7 +176,7 @@ export default function StaffReportsPage() {
               待付款 {dash.data.counts.pending_payment} · 已取消 {dash.data.counts.voided}
             </span>
             <span className="tiny muted">
-              已退款 {dash.data.counts.refunded} · 已纠错 {dash.data.counts.corrected}
+              已退款 {dash.data.counts.refunded} · 已撤销 {dash.data.counts.corrected}
             </span>
           </div>
           <dl className="report-secondary">
@@ -150,7 +200,7 @@ export default function StaffReportsPage() {
               </dd>
             </div>
             <div>
-              <dt>纠错额（审计）</dt>
+              <dt>已撤销的误收金额</dt>
               <dd>{formatMoney(dash.data.correctionMinor, currency)}</dd>
             </div>
           </dl>
@@ -199,8 +249,7 @@ export default function StaffReportsPage() {
           <div className="card">
             <h2>库存消耗明细</h2>
             <p className="tiny muted" style={{ marginTop: -6 }}>
-              卖出去多少件就消耗多少库存，套装按成分展开算。「套装带出」是随套装一起卖掉的，
-              「单卖」是单独卖掉的。金额不在这里——套装是整单收的钱，拆到成分上是人为定的比例。
+              「套装带出」是随套装卖出的件数。净消耗等于合计售出件数减去放回库存的件数。
             </p>
             <div className="table-wrap">
               <table className="zebra">
@@ -221,7 +270,7 @@ export default function StaffReportsPage() {
                         {r.product_name}
                         <div className="tiny muted">
                           {r.variant_name}
-                          {r.sku ? ` · SKU ${r.sku}` : ''}
+                          {r.sku ? ` · 编号 ${r.sku}` : ''}
                         </div>
                       </td>
                       <td className="num">{r.from_bundle_units || ''}</td>
@@ -283,7 +332,7 @@ export default function StaffReportsPage() {
                         <td className="num">{formatMoney(s.expected_cash_minor, currency)}</td>
                         <td className="num">{formatMoney(s.actual_cash_minor, currency)}</td>
                         <td className="num strong">{formatMoney(s.difference_minor, currency)}</td>
-                        <td>{s.superseded ? <span className="badge">已被后续结算替代</span> : '最新'}</td>
+                        <td>{s.superseded ? <span className="badge">历史记录</span> : '最新'}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -295,7 +344,7 @@ export default function StaffReportsPage() {
           <ReportExport eventId={eventId} eventName={event.data?.name ?? '展会'} />
         </div>
 
-        <aside className="side-panel">
+        <aside className="side-panel" ref={cashPanel} style={{ scrollMarginTop: 86 }}>
           <div className="side-panel-head">
             <span className="strong">现金核对与收摊</span>
           </div>
@@ -324,7 +373,7 @@ export default function StaffReportsPage() {
                     </dd>
                   </div>
                   <div className="ledger-total">
-                    <dt className="strong">理论钱箱</dt>
+                    <dt className="strong">账面现金</dt>
                     <dd className="big-price total-price">{formatMoney(cash.data.expectedMinor, currency)}</dd>
                   </div>
                 </dl>
@@ -332,18 +381,22 @@ export default function StaffReportsPage() {
                 <div className="stack" style={{ marginTop: 'var(--sp-4)' }}>
                   <Field label="实际盘点现金">
                     <input
+                      aria-label="实际盘点现金"
+                      disabled={busy}
                       value={actual}
-                      onChange={(e) => setActual(e.target.value)}
+                      onChange={e => { setActual(e.target.value); setError(null); }}
                       placeholder={currency === 'CNY' ? '0.00' : '0'}
                       inputMode={currency === 'JPY' ? 'numeric' : 'decimal'}
                     />
                   </Field>
-                  {!actual ? <div className="notice">尚未盘点，保存后会记录差额。</div> : null}
+                  {actual.trim() ? amountError ? <ErrorBox message={amountError} /> : (
+                    <div role="status" className={`notice ${diff === 0 ? 'ok' : ''}`}>{differenceText}</div>
+                  ) : <span className="small muted">{last ? `上次实盘 ${formatMoney(last.actual_cash_minor, currency)}。再次保存会新增一条记录。` : '填钱箱里数到的金额。没有现金就填 0。'}</span>}
                   <Field label="备注">
-                    <input value={settleNote} onChange={(e) => setSettleNote(e.target.value)} />
+                    <input disabled={busy} value={settleNote} onChange={(e) => setSettleNote(e.target.value)} />
                   </Field>
                   <div className="row tight">
-                    <button className="small" disabled={busy} onClick={() => openMovement('opening', '备用金')}>
+                    <button className="small" disabled={busy || !!movements.data?.some(m => m.type === 'opening')} onClick={() => openMovement('opening', '备用金')}>
                       设置备用金
                     </button>
                     <button className="small" disabled={busy} onClick={() => openMovement('deposit', '存入')}>
@@ -379,23 +432,26 @@ export default function StaffReportsPage() {
           </div>
 
           <div className="side-panel-foot">
-            <ErrorBox message={error} />
+            {!closing && <ErrorBox message={error} />}
+            <p className="small muted" style={{ marginTop: 0 }}>{pending ? `还有 ${pending} 笔待付款，处理完才能保存结算。` : event.data?.status === 'active' ? '保存结算后仍可接单，收摊才会停止接单。' : '保存后可在结算记录中查看差额。'}</p>
             <button
               className="primary block"
               style={{ minHeight: 52 }}
-              disabled={busy || !cash.data}
+              disabled={busy || !cash.data || cash.loading || !event.data || !dash.data || !!pending || actualMinor == null}
               onClick={async () => {
                 setBusy(true);
                 setError(null);
                 try {
-                  const actualMinor = parseAmountToMinor(actual.trim() || '0', currency);
-                  const res = await settleEvent(
+                  if (actualMinor == null) return;
+                  await settleEvent(
                     eventId,
                     actualMinor,
                     settleNote || null,
                     newId()
                   );
-                  showToast(`已结算，差额 ${formatMoney(res.differenceMinor, currency)}`);
+                  showToast(`结算已保存，${differenceText}`);
+                  setActual('');
+                  setSettleNote('');
                   settlements.reload();
                   cash.reload();
                 } catch (e) {

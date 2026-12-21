@@ -27,25 +27,25 @@ export class AssetError extends Error {
 function assertSize(file: Blob) {
   if (file.size > MAX_UPLOAD_BYTES) {
     throw new AssetError(
-      `图片超过 ${Math.floor(MAX_UPLOAD_BYTES / 1024 / 1024)} MiB，请缩小后再上传`
+      `图片超过 ${Math.floor(MAX_UPLOAD_BYTES / 1024 / 1024)} MB，请缩小后重试`
     );
   }
 }
 
 async function decode(file: Blob): Promise<{ bitmap: ImageBitmap; width: number; height: number }> {
-  if (typeof createImageBitmap !== 'function') throw new AssetError('当前浏览器不支持图片解码');
+  if (typeof createImageBitmap !== 'function') throw new AssetError('这个浏览器打不开图片，请换用系统浏览器');
   try {
     const bitmap = await createImageBitmap(file);
     return { bitmap, width: bitmap.width, height: bitmap.height };
   } catch {
-    throw new AssetError('图片解码失败，请确认文件未损坏且格式为 JPEG / PNG / WebP');
+    throw new AssetError('图片打不开，请试试 JPG、PNG 或 WebP 图片');
   }
 }
 
 function toBlob(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob(
-      (b) => (b ? resolve(b) : reject(new AssetError('图片转换失败'))),
+      (b) => (b ? resolve(b) : reject(new AssetError('图片处理失败，请换一张'))),
       type,
       quality
     );
@@ -64,7 +64,7 @@ export async function prepareProductImage(file: Blob): Promise<PreparedAsset> {
   canvas.width = targetW;
   canvas.height = targetH;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new AssetError('无法创建绘图上下文');
+  if (!ctx) throw new AssetError('浏览器无法处理这张图片，请换一张小一些的图片');
   ctx.drawImage(bitmap, 0, 0, targetW, targetH);
   bitmap.close?.();
 
@@ -98,7 +98,7 @@ export async function preparePaymentQr(file: Blob): Promise<PreparedAsset> {
     height = bitmap.height;
     bitmap.close?.();
   } catch {
-    throw new AssetError('收款码图片解码失败，请确认文件未损坏');
+    throw new AssetError('收款码图片打不开，请重新选择');
   }
   const bytes = new Uint8Array(await file.arrayBuffer());
   return {

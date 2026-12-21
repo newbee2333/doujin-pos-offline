@@ -15,10 +15,10 @@ const page = await ctx.newPage();
 // 全新启动 → 建库 → 设 PIN
 await page.goto(BASE, { waitUntil: 'networkidle' });
 await page.waitForFunction(
-  () => /准备本地数据库|当前环境不能营业|Doujin POS/.test(document.body.innerText || ''),
+  () => /从空白开始|当前环境不能营业|无法打开本机数据/.test(document.body.innerText || ''),
   { timeout: 45000 }
 );
-const createBtn = page.getByRole('button', { name: '建立新的空数据库' });
+const createBtn = page.getByRole('button', { name: '从空白开始' });
 if (await createBtn.count()) await createBtn.click();
 await page.waitForTimeout(700);
 

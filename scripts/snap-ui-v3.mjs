@@ -55,11 +55,11 @@ async function gotoStaff(path, { skipAuth = false } = {}) {
 
 // ─────────────────────────────────────────────── 准备：库 / 展会 / 商品 / 开场
 await page.goto(BASE, { waitUntil: 'networkidle' });
-await page.waitForFunction(() => /准备本地数据库|Doujin POS/.test(document.body.innerText || ''), {
+await page.waitForFunction(() => /从空白开始|当前环境不能营业|无法打开本机数据/.test(document.body.innerText || ''), {
   timeout: 45000
 });
-if (await page.getByRole('button', { name: '建立新的空数据库' }).count()) {
-  await page.getByRole('button', { name: '建立新的空数据库' }).click();
+if (await page.getByRole('button', { name: '从空白开始' }).count()) {
+  await page.getByRole('button', { name: '从空白开始' }).click();
   await page.waitForTimeout(600);
 }
 
@@ -110,14 +110,14 @@ for (const [name, price, stock] of ITEMS.map(([n, p]) => [n, p, '30'])) {
 }
 
 // 支付方式：勾上现金（分段控件要有第二个选项才看得出来）
-const payCard = page.locator('div.card').filter({ hasText: '支付方式' }).last();
+const payCard = page.locator('div.card').filter({ hasText: '收款方式' }).last();
 const cashRow = payCard.locator('div.row').filter({ hasText: '现金' }).first();
 const boxes = cashRow.locator('input[type="checkbox"]');
 for (let i = 0; i < (await boxes.count()); i++) await boxes.nth(i).check();
 await page.waitForTimeout(600);
 await page.getByRole('button', { name: '开场', exact: true }).click();
 await page.waitForTimeout(1000);
-console.log('展会已开场：', (await page.evaluate(() => document.body.innerText)).includes('进行中'));
+console.log('展会已开场：', (await page.evaluate(() => document.body.innerText)).includes('营业中'));
 
 // ─────────────────────────────────────────────── 游客下单 ×3，给待付款攒队列
 async function kioskOrder(count) {
@@ -131,7 +131,7 @@ async function kioskOrder(count) {
   await page.waitForTimeout(500);
   await page.getByRole('button', { name: '去结算' }).click();
   await page.waitForTimeout(700);
-  const pm = page.locator('.card').filter({ hasText: '选择支付方式' }).getByRole('button').first();
+  const pm = page.locator('.card').filter({ hasText: '选择付款方式' }).getByRole('button').first();
   if (await pm.count()) await pm.click();
   await page.waitForTimeout(300);
   await page.getByRole('button', { name: /^提交订单/ }).click();

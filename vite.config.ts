@@ -111,11 +111,15 @@ function userManualPlugin(): Plugin {
     },
     load(id) {
       if (id !== virtualId) return null;
-      const md = fs.readFileSync(path.resolve(process.cwd(), 'README.md'), 'utf8');
+      const manual = path.resolve(process.cwd(), 'README.md');
+      this.addWatchFile(manual);
+      const md = fs.readFileSync(manual, 'utf8');
       return `export default ${JSON.stringify(mdToHtml(md))};`;
     },
     handleHotUpdate(ctx) {
       if (ctx.file.endsWith('README.md')) {
+        const module = ctx.server.moduleGraph.getModuleById(virtualId);
+        if (module) ctx.server.moduleGraph.invalidateModule(module);
         ctx.server.ws.send({ type: 'full-reload' });
       }
     }
@@ -125,14 +129,22 @@ function userManualPlugin(): Plugin {
 export default defineConfig({
   plugins: [
     userManualPlugin(),
+    {
+      name: 'pages-isolation-headers',
+      apply: 'build',
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: '_headers', source: fs.readFileSync('deploy/_headers.netlify') });
+      }
+    },
     react(),
     VitePWA({
       registerType: 'prompt',
+      injectRegister: false,
       includeAssets: ['favicon.svg', 'icon.svg'],
       manifest: {
         name: 'Doujin POS 同人摊位电子菜单',
         short_name: 'Doujin POS',
-        description: '本地优先的离线同人展摊位电子菜单与 POS 系统',
+        description: '同人摊位电子菜单，支持离线点单、收款和盘点',
         lang: 'zh-CN',
         display: 'standalone',
         orientation: 'any',
@@ -143,6 +155,7 @@ export default defineConfig({
         ]
       },
       workbox: {
+        clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,svg,png,woff2,wasm}'],
         maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
         navigateFallback: '/index.html'

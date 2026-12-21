@@ -239,7 +239,7 @@ export async function addCashMovement(
   reason: string | null,
   operationId?: string
 ): Promise<void> {
-  if (!Number.isInteger(amountMinor) || amountMinor < 0) throw new DomainError('金额必须为非负整数');
+  if (!Number.isSafeInteger(amountMinor) || amountMinor < 0) throw new DomainError('请填写正确的金额');
   const opId = operationId ?? newId();
   const { hash, existing } = await beginIdempotent('cash.movement', opId, { eventId, type, amountMinor });
   if (existing) return;
@@ -332,7 +332,7 @@ export async function settleEvent(
   note: string | null,
   operationId?: string
 ): Promise<{ settlementId: string; differenceMinor: number }> {
-  if (!Number.isInteger(actualCashMinor) || actualCashMinor < 0) throw new DomainError('实际现金必须为非负整数');
+  if (!Number.isSafeInteger(actualCashMinor) || actualCashMinor < 0) throw new DomainError('请填写实际数到的现金金额');
   const pending = await ex().readOne<{ c: number }>(
     "SELECT COUNT(*) AS c FROM orders WHERE event_id = ? AND status = 'pending_payment'",
     [eventId]

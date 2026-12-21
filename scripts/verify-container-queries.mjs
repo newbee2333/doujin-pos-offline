@@ -51,10 +51,10 @@ async function gotoStaff(path) {
 
 try {
   await page.goto(BASE, { waitUntil: 'networkidle' });
-  await page.waitForFunction(() => /准备本地数据库|Doujin POS/.test(document.body.innerText || ''), {
+  await page.waitForFunction(() => /从空白开始|当前环境不能营业|无法打开本机数据/.test(document.body.innerText || ''), {
     timeout: 45000
   });
-  const create = page.getByRole('button', { name: '建立新的空数据库' });
+  const create = page.getByRole('button', { name: '从空白开始' });
   if (await create.count()) {
     await create.click();
     await page.waitForTimeout(700);
@@ -160,7 +160,7 @@ try {
     { idx: 1, w: 820, expect: 4, label: '平板竖屏画框' },
     { idx: 2, w: 390, expect: 2, label: '手机画框' }
   ];
-  const count = await page.getByRole('button', { name: /预览菜单效果/ }).count();
+  const count = await page.getByRole('button', { name: /菜单预览/ }).count();
   void count;
   for (const { idx, expect, label } of frameExpect) {
     await page.locator('select').first().selectOption({ index: idx });

@@ -326,7 +326,18 @@ h3 { font-size: var(--fs-body); margin: 0 0 var(--sp-2); }
   background: var(--surface);
   flex-wrap: wrap;
 }
-.topbar .spacer { flex: 1; }
+.topbar .spacer, .page-head > .spacer, .row > .spacer, .side-panel-head > .spacer, .kiosk-header > .spacer { flex: 1; }
+.topbar-event > .badge { flex: none; }
+.topbar-event > .topbar-booth-stamp { max-width: 9em; text-overflow: ellipsis; overflow: hidden; }
+@media (max-width: 600px) {
+  .app-backend .topbar { padding: 6px 12px; gap: 6px; flex-wrap: nowrap; }
+  .app-backend .topbar-event { gap: 6px; }
+  .topbar-event > .topbar-booth-stamp { max-width: 5.5em; flex-shrink: 0; }
+  .topbar > button { flex: none; }
+}
+@media (max-width: 360px) {
+  .topbar-event > .topbar-booth-stamp { display: none; }
+}
 /* overflow-x 用 clip 而不是 hidden。
    `overflow-x: hidden` 会把 overflow-y 计算成 auto，于是 .content 变成滚动容器，
    里面 position: sticky 的元素就以「一个从不滚动的盒子」为参照 —— 收银台右侧订单栏、
@@ -375,9 +386,9 @@ h3 { font-size: var(--fs-body); margin: 0 0 var(--sp-2); }
 .row.tight { gap: var(--sp-2); }
 .col { display: flex; flex-direction: column; gap: 10px; }
 .grid { display: grid; gap: var(--sp-3); }
-.grid.cols-2 { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
-.grid.cols-3 { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
-.grid.cols-4 { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+.grid.cols-2 { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }
+.grid.cols-3 { grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
+.grid.cols-4 { grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); }
 
 button, .btn {
   min-height: var(--tap);
@@ -549,6 +560,32 @@ input[type='file']::file-selector-button { font: inherit; min-height: var(--tap)
    它前面可能是一段说明或一条 .notice，后面可能是勾选项或恢复按钮，两边都不会自动留出距离
    —— 卡片里没有通用的 `> * + *` 间距规则，所以这里的上下边距得自己写。 */
 .save-db { margin: var(--sp-3) 0; }
+.save-confirm, .restore-review {
+  padding: var(--sp-3);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  overflow-wrap: anywhere;
+}
+.save-confirm { margin-top: 10px; }
+.save-confirm p { margin: 0 0 8px; }
+.center-page.setup-page { min-height: 95dvh; }
+.center-page.setup-page .card { text-align: left; }
+.offline-link { display: inline-flex; gap: 8px; align-items: center; min-height: 44px; margin-left: auto; }
+.setup-page .card { text-align: left; max-width: 620px; margin: auto; }
+.setup-brand { display: flex; align-items: center; gap: 10px; font-size: var(--fs-lead); font-weight: 800; }
+.setup-page .setup-brand + h1 { margin-top: var(--sp-5); }
+.setup-page h2 { margin-top: var(--sp-5); padding-top: var(--sp-4); border-top: 1px solid var(--line); }
+.setup-page input[type=file] { width: 100%; min-width: 0; font-size: var(--fs-small); }
+.setup-page .kv { min-width: 0; grid-template-columns: auto minmax(0, 1fr); }
+.restore-review table { width: 100%; margin-block: var(--sp-3); }
+.restore-review :is(th,td) { padding: 6px; text-align: right; white-space: normal; }
+.restore-review th:first-child { text-align: left; }
+.restore-review summary, .backup-page summary { padding: 8px 0; cursor: pointer; }
+@media (max-width: 540px) {
+  .center-page.setup-page { padding: var(--sp-3); }
+  .setup-page .card { padding: var(--sp-4); }
+  .setup-page h1 { font-size: var(--fs-title); }
+}
 
 table { width: 100%; border-collapse: collapse; font-size: var(--fs-small); }
 th, td { padding: var(--sp-2) 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
@@ -617,6 +654,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .table-wrap { overflow: auto; max-height: 62vh; border: 1px solid var(--line); border-radius: var(--r-lg); }
 
 /* --------------------------------------------------- 弹层 */
+body:has(.modal-backdrop) { overflow: hidden; }
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -639,7 +677,14 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   padding: var(--sp-5);
   box-shadow: var(--shadow-3);
 }
-.modal > h2 { margin-top: 0; flex: none; }
+.modal > h2 { margin-top: 0; flex: none; overflow-wrap: anywhere; }
+.modal:focus { outline: none; }
+@media (max-height: 500px) {
+  .modal-backdrop { padding-block: 6px; }
+  .modal-backdrop .modal { max-height: calc(100dvh - 12px); padding-block: 12px; }
+  .modal-backdrop .modal > h2 { margin-bottom: 8px; font-size: var(--fs-lead); }
+  .modal-backdrop .modal-actions { padding-top: 8px; margin-top: 8px; }
+}
 .modal-content { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; padding: 4px; margin: -4px; }
 .modal-actions { flex: none; display: flex; gap: 10px; justify-content: flex-end; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); flex-wrap: wrap; }
 
@@ -716,7 +761,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
    不写这两条的话，竖屏 820 下它会被挤成「摊主 / 处理」两行，
    把这一行重新顶高 —— 而这一行就是为省高度才合起来的。 */
 .kiosk-hero-top > button { flex: none; white-space: nowrap; }
-.kiosk-hero-head { flex: none; }
+.kiosk-hero-head { flex: none; max-width: min(32%, 340px); }
 .kiosk-hero-title { font-size: var(--fs-lead); font-weight: 700; }
 .kiosk-hero-sub { font-size: var(--fs-caption); color: var(--ink-3); margin-top: 1px; }
 .kiosk-search {
@@ -787,7 +832,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 }
 
 /* 顾客目录：分类用下划线标出当前项，让封面和购买动作主导页面。 */
-.kiosk-menu .kiosk-hero {
+:is(.kiosk-menu, .preview-frame) .kiosk-hero {
   border-radius: 0;
   border-bottom: 1px solid var(--line);
   box-shadow: none;
@@ -807,13 +852,31 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   box-shadow: inset 0 -2px var(--accent);
 }
 :is(.kiosk-menu, .preview-frame) .kiosk-chips .chip:focus-visible { outline-offset: -3px; }
-.kiosk-menu .kiosk-search { border-radius: var(--r-md); }
-.preview-frame .preview-categories { padding-inline: var(--sp-4); }
+:is(.kiosk-menu, .preview-frame) .kiosk-search { border-radius: var(--r-md); min-width: 122px; }
+.kiosk-chips .chip { flex-shrink: 0; }
 :is(.kiosk-menu, .preview-frame) .kiosk-search input { min-width: 0; }
 :is(.kiosk-menu, .preview-frame) .kiosk-search:focus-within { outline: 2px solid var(--accent); }
 @container (max-width: 700px) {
-  .kiosk-menu .kiosk-hero-top { column-gap: var(--sp-2); }
-  .kiosk-menu .kiosk-search { flex-basis: 100px; }
+  .kiosk-hero-top { column-gap: var(--sp-2); }
+  .kiosk-hero-top .kiosk-hero-head { flex: 1; max-width: none; }
+  .kiosk-search { flex: 0 1 150px; }
+}
+@container (max-width: 540px) {
+  .kiosk-hero { padding: 8px 12px; }
+  .kiosk-hero-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "booth staff" "search stock" "chips chips";
+    row-gap: 6px;
+  }
+  .kiosk-hero-head { grid-area: booth; }
+  .kiosk-hero-top > .ghost { grid-area: staff; }
+  .kiosk-search { grid-area: search; }
+  .in-stock-toggle { grid-area: stock; }
+  .kiosk-chips { grid-area: chips; }
+}
+@media (max-height: 460px) and (orientation: landscape) {
+  .kiosk-menu-route .kiosk-menu > .kiosk-hero { position: relative; }
 }
 
 .menu-promotion { display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; }
@@ -948,8 +1011,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   padding: var(--sp-2);
   box-shadow: var(--shadow-1);
 }
-.menu-card-cover .menu-card-info { display: block; }
-.menu-card-cover .thumb-wrap { position: relative; display: block; }
+.menu-card-cover .menu-card-info { align-items: stretch; justify-content: flex-start; }
+.menu-card-cover .thumb-wrap { position: relative; display: block; flex: none; width: 100%; }
 /* 封面窗口 1:1。object-position: center top —— 竖版封面按「填满」缩放后
    优先露出顶部，保住封面顶部的书名区，只裁底部（沿用原有裁切策略）。 */
 .menu-card-cover .thumb,
@@ -970,6 +1033,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 }
 .menu-card-cover .caption { display: block; padding: 9px var(--sp-1) 2px; }
 .menu-card-cover .caption .name {
+  overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -1040,7 +1104,19 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   font-weight: 700;
   color: var(--accent);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
+}
+.menu-card-cover .menu-card-action .price { flex: 0 0 auto; }
+.menu-card-cover .menu-promotion > span { white-space: normal; }
+.menu-card-cover .menu-card-action > button,
+.menu-card-cover .menu-card-action > .qty { margin-inline-start: auto; }
+.menu-card-cover .qty button { min-width: 44px; min-height: 44px; }
+.menu-card-cover .qty .value { min-width: 26px; }
+.menu-card-cover .cart-limit { min-height: 44px; color: var(--ink-2); background: var(--surface-2); }
+@container (max-width: 360px) {
+  :is(.kiosk-menu, .preview-frame) .menu-card-cover > .menu-card-action { padding-inline: 6px; }
 }
 /* 币种代码画小一档：既要显示（¥ 是人民币和日元共用符号），又不能占掉半行。 */
 .menu-card-cover .menu-card-action .price .cur {
@@ -1104,6 +1180,14 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   border: var(--line-hair) solid var(--line);
 }
 .cart-thumb-sm { width: 44px; height: 56px; }
+.cart-line, .cart-line-main, .cart-line-actions { display: flex; align-items: center; gap: var(--sp-3); }
+.cart-line, .cart-line-actions { flex-wrap: wrap; justify-content: space-between; }
+.cart-line-main { min-width: 0; flex: 1 1 240px; }
+.cart-product { flex: 1 1 110px; min-width: 0; overflow-wrap: anywhere; }
+.cart-line-actions { flex: 1 1 260px; }
+.cart-line > .tiny { flex-basis: 100%; }
+.cart-line .qty button { min-width: 44px; min-height: 44px; }
+.cart-line .qty .value { min-width: 28px; }
 
 /* 购物车条。高度直接读 --cart-bar-h，菜单网格的底部留白也由同一个变量算出，
    两处不可能再对不上（原来 min-height 64 + padding 24 实际约 70，
@@ -1112,7 +1196,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   position: fixed;
   left: var(--sp-3);
   right: var(--sp-3);
-  bottom: var(--sp-3);
+  bottom: calc(var(--sp-3) + env(safe-area-inset-bottom, 0px));
   height: var(--cart-bar-h);
   box-sizing: border-box;
   background: var(--inverse);
@@ -1144,6 +1228,16 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   font-weight: 600;
 }
 .cart-bar button:disabled { opacity: 0.45; }
+.cart-bar button { flex: none; white-space: nowrap; }
+.cart-bar .count { flex: none; }
+.cart-bar .strong { overflow-wrap: anywhere; }
+@container (max-width: 460px) {
+  .cart-bar { padding-inline: 12px; gap: 8px; }
+  .cart-bar .spacer { display: none; }
+  .cart-bar button { margin-left: auto; padding-inline: 10px; }
+  .cart-bar .count { padding-inline: 8px; }
+  .cart-bar-main { flex: 1 1 auto; }
+}
 
 .qty { display: inline-flex; align-items: center; gap: 2px; }
 /* 数量增减原来 38×38，是全站误触代价最高的控件（直接改金额），提到 --tap */
@@ -1226,8 +1320,13 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 .toast {
   position: fixed;
+  pointer-events: none;
+  width: max-content;
+  max-width: min(90vw, 520px);
+  overflow-wrap: anywhere;
+  text-align: center;
   left: 50%;
-  bottom: 28px;
+  bottom: max(28px, var(--screen-bottom, 0px));
   transform: translateX(-50%);
   background: var(--ink);
   color: #fff;
@@ -1368,7 +1467,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 }
 /* 待付款反过来：队列在左且要窄且固定（单号+时间+金额就三样，给宽了只会拉长扫视距离），
    处理面板在右吃满剩余空间。 */
-.cols-side.queue-layout { grid-template-columns: 400px minmax(0, 1fr); }
+.cols-side.queue-layout { grid-template-columns: clamp(280px, 35%, 380px) minmax(0, 1fr); }
 
 /* 两栏块仍然是「定高、左右各自内部滚动」。
    高度预算 --panel-h 按各页实测留白给：收银台 250、待付款 230。
@@ -1386,8 +1485,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   --panel-h: calc(100dvh - 250px);
 }
 .cols-side.queue-layout {
-  --panel-h: calc(100vh - 230px);
-  --panel-h: calc(100dvh - 230px);
+  --panel-h: max(460px, 100vh - 150px);
+  --panel-h: max(460px, 100dvh - 150px - var(--screen-top));
 }
 .cols-side.pos-layout,
 .cols-side.queue-layout {
@@ -1417,8 +1516,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
     --panel-h: calc(100dvh - 310px);
   }
   .cols-side.queue-layout {
-    --panel-h: calc(100vh - 290px);
-    --panel-h: calc(100dvh - 290px);
+    --panel-h: max(460px, 100vh - 196px);
+    --panel-h: max(460px, 100dvh - 196px - var(--screen-top));
   }
 }
 
@@ -1507,7 +1606,26 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
     height: auto;
     align-items: start;
   }
-  .cols-side { --panel-h: none; }
+  .cols-side, .cols-side.queue-layout { --panel-h: none; }
+  .queue-list .queue { flex-direction: row; }
+  .queue-list .side-panel-body { overflow-x: auto; padding: 8px; scroll-padding: 8px; }
+  .queue-list .queue-item {
+    flex: 0 0 auto;
+    width: auto;
+    flex-direction: column;
+    align-items: start;
+    gap: 2px;
+    min-height: 0;
+    max-width: 100%;
+    padding: 6px 12px;
+  }
+  .queue-list .queue-amt { font-size: var(--fs-caption); margin: 0; }
+  .queue-list .queue-summary, .queue-list .queue-meta { display: none; }
+  .queue-list .side-panel-head { padding: 8px; }
+  .queue-layout .side-panel-head { flex-wrap: wrap; }
+  .queue-list .side-panel-head input { flex: 1; min-width: 0; }
+  .queue-layout .queue-detail .total-price { font-size: var(--fs-lead); }
+  .queue-layout .side-panel-foot { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
   .side-panel { position: static; }
 }
 
@@ -1727,6 +1845,28 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* --------------------------------------------------- 待付款队列（画板 08） */
 .queue { display: flex; flex-direction: column; gap: var(--sp-2); }
+.queue-layout .side-panel { min-width: 0; }
+.queue-list .side-panel-head input { min-width: 0; }
+.queue-detail .side-panel-body { overflow-wrap: anywhere; }
+.queue-detail .side-panel-head { flex-wrap: wrap; }
+.queue-detail .total-price { font-variant-numeric: tabular-nums; }
+.queue-tools { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 12px 0; }
+.queue-tools button { flex: auto; }
+.queue-detail .seg { flex-wrap: wrap; margin: 4px 0 8px; }
+.queue-detail .seg-item { flex: 1 0 6em; max-width: 100%; }
+.queue-outcome { justify-content: center; text-align: center; padding: 16px; }
+.queue-receipt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-block: 24px;
+  gap: var(--sp-3);
+  color: var(--ok);
+  font-size: var(--fs-lead);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.queue-receipt button { margin-top: 10px; }
 .queue-item {
   display: flex;
   align-items: center;
@@ -1802,17 +1942,20 @@ table.zebra tbody tr:nth-child(odd) { background: var(--surface-2); }
 }
 .ledger-total dd { margin: 0 0 0 auto; }
 
-.preview-frame { border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; background: var(--bg); container-type: inline-size; }
-.preview-badge {
-  position: sticky;
-  top: 0;
-  background: var(--warn-soft);
-  color: var(--warn);
-  text-align: center;
-  font-size: var(--fs-caption);
-  padding: var(--sp-1);
-  z-index: 5;
+.preview-stage { overflow: auto; max-width: 100%; }
+.preview-frame {
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  overflow: auto;
+  background: var(--bg);
+  container-type: inline-size;
+  transform-origin: top left;
+  display: flex;
+  flex-direction: column;
 }
+.preview-frame > .kiosk-hero { flex: none; }
+.preview-frame > .cart-bar { position: sticky; margin-inline: var(--sp-3); flex: none; bottom: var(--sp-3); }
+.preview-frame:not(.landscape-cart-preview) .menu-grid { flex: 1 0 auto; align-content: start; padding-bottom: var(--sp-5); }
 
 @media (max-width: 820px) {
   /* 窄而高的视口（iPad 竖屏正好 820 宽）下侧栏变横向导航。
@@ -1840,7 +1983,7 @@ table.zebra tbody tr:nth-child(odd) { background: var(--surface-2); }
     scrollbar-width: none;
   }
   .sidebar::-webkit-scrollbar { display: none; }
-  .sidebar .brand, .sidebar .side-note, .sidebar .nav-label { display: none; }
+  .app-backend .sidebar .brand, .sidebar .side-note, .sidebar .nav-label { display: none; }
   .sidebar a { white-space: nowrap; padding: 0 var(--sp-3); border-radius: var(--r-full); font-size: var(--fs-nav); }
   .sidebar a.active { box-shadow: inset 0 0 0 1px var(--accent); }
   /* 横向导航里中间那段也摊平成一行；它自己不滚，横向滚动交回 .sidebar */
@@ -1863,6 +2006,9 @@ table.zebra tbody tr:nth-child(odd) { background: var(--surface-2); }
     border-left: 1px solid var(--line);
   }
   .sidebar .side-bottom { margin-left: auto; }
+  .sidebar .side-bottom button { white-space: nowrap; }
+  .sidebar .sidebar-scroll, .sidebar .nav-group { align-items: center; }
+  .app-backend .sidebar { padding-block: calc(6px + var(--screen-top)) 6px; }
   .app { flex-direction: column; }
     .content { padding: var(--sp-3); }
     /* 原来这里还有一条 .menu-grid 覆盖，写死了 padding 120px。
@@ -2048,8 +2194,7 @@ html.standalone-safe-frame {
 }
 
 /* Preview follows its selected frame, independent of the browser orientation. */
-.landscape-cart-preview { display: flex; flex-direction: column; }
-.landscape-cart-preview .preview-badge, .landscape-cart-preview .kiosk-hero, .landscape-cart-preview .chip-row { flex: none; }
+.landscape-cart-preview { overflow: hidden; }
 .landscape-cart-preview .kiosk-menu-body {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(245px, 1fr);
@@ -2264,7 +2409,6 @@ input:disabled, select:disabled, textarea:disabled { color: var(--ink-3); opacit
 .workspace-event-meta dd { margin: 0; }
 .workspace-info-actions { display: flex; flex-direction: column; gap: 10px; }
 .workspace-operation-bar { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; border-top: 1px solid var(--line); padding-top: 20px; }
-.workspace-operation-bar > div:first-child { display: flex; flex-direction: column; gap: 4px; }
 .workspace-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .workspace-actions button { min-height: 48px; }
 .workspace-overview { margin-top: 28px; }
@@ -2282,9 +2426,9 @@ input:disabled, select:disabled, textarea:disabled { color: var(--ink-3); opacit
 .preparation-checklist { padding: 20px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .section-heading h2 { margin: 0; }
-.readiness-list { padding: 0; margin: 0; list-style: none; display: grid; gap: 10px; }
-.readiness-list li { display: flex; align-items: baseline; gap: 10px; font-size: var(--fs-small); }
-.readiness-list .badge { flex: none; }
+.readiness-list { padding-inline-start: 1.3em; margin: 0; display: grid; gap: 10px; }
+.readiness-list li { font-size: var(--fs-small); overflow-wrap: anywhere; }
+.readiness-list li::marker { color: var(--warn); }
 .status-line { display: flex; gap: 10px; align-items: baseline; }
 .recent-orders { background: var(--surface); max-height: none; overflow: hidden; }
 .recent-orders table { table-layout: fixed; }
@@ -2310,6 +2454,22 @@ input:disabled, select:disabled, textarea:disabled { color: var(--ink-3); opacit
 .order-advanced summary { cursor: pointer; color: var(--ink-2); font-size: var(--fs-small); }
 .order-advanced .grid { margin-top: 16px; }
 .order-results-heading { margin-bottom: 8px; }
+.more-orders { margin-top: var(--sp-3); }
+.order-detail, .return-stock { overflow-wrap: anywhere; }
+.order-fixes { border-top: 1px solid var(--line); }
+.order-fixes > div, .return-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin-top: var(--sp-3);
+}
+.order-fixes button { flex: none; }
+.order-fixes .small { color: var(--ink-2); }
+.return-stock h3 { margin-block: 0 4px; }
+.return-stock p { margin-block: 0 8px; }
+.return-row input { width: 86px; text-align: center; }
+.return-row > span:first-child { flex: 1; min-width: 0; }
+.return-stock [role="status"] { margin-top: var(--sp-3); text-align: right; }
 .order-list { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
 .order-list-row { display: grid; grid-template-columns: 90px minmax(0, 1fr) auto 60px; align-items: center; gap: 20px; padding: 18px 20px; border-bottom: 1px solid var(--line); }
 .order-list-row:last-child { border-bottom: 0; }
@@ -2371,7 +2531,25 @@ input:disabled, select:disabled, textarea:disabled { color: var(--ink-3); opacit
 .price-summary > div { display: flex; justify-content: space-between; gap: 12px; }
 .price-summary .strong { color: var(--accent); }
 .price-summary.compact { margin-block: 0 4px; font-size: var(--fs-caption); }
-.promotion-hint { margin: 0; padding: 8px 16px; color: var(--accent); background: var(--accent-soft); flex: none; line-height: 1.6; }
+.promotion-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  margin: 0;
+  padding: 6px var(--sp-3);
+  color: var(--accent);
+  background: var(--accent-soft);
+  flex: none;
+  line-height: 1.6;
+  max-height: 20vh;
+  overflow-y: auto;
+}
+.promotion-offers { display: flex; flex-wrap: wrap; column-gap: var(--sp-3); }
+.promotion-offers > span { font-size: var(--fs-caption); }
+.promotion-hint button { flex: none; padding-inline: 8px; border-color: currentColor; color: var(--accent); }
+.promotion-hint button[aria-pressed=true] { background: var(--accent-fill); color: white; }
+.offer-label { color: var(--accent); margin-inline-end: 6px; }
 .list-price { display: block; color: var(--ink-3); font-size: var(--fs-caption); font-weight: 400; }
 .promotion-settings { margin-block: var(--sp-3); }
 .promotion-settings > summary { cursor: pointer; min-height: 32px; align-content: center; }
@@ -2495,7 +2673,7 @@ input:disabled, select:disabled, textarea:disabled { color: var(--ink-3); opacit
   color: var(--ink);
   letter-spacing: -0.02em;
 }
-.sidebar .brand-stamp {
+.sidebar .brand-stamp, .setup-brand .brand-mark {
   display: grid;
   place-items: center;
   width: 34px;
@@ -2591,7 +2769,12 @@ input:disabled, select:disabled, textarea:disabled { color: var(--ink-3); opacit
   border-right: 1px solid var(--line);
 }
 .booth-stamp {
-  display: inline-flex;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+  text-align: center;
+  line-height: 36px;
   align-items: center;
   justify-content: center;
   min-width: 38px;
@@ -2620,6 +2803,8 @@ input:disabled, select:disabled, textarea:disabled { color: var(--ink-3); opacit
   max-width: 240px;
 }
 .kiosk-hero-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: var(--fs-caption);
   color: var(--ink-3);
   margin-top: 2px;
@@ -2663,7 +2848,7 @@ input:disabled, select:disabled, textarea:disabled { color: var(--ink-3); opacit
 @container (max-width: 700px) {
   .kiosk-hero-head { border-right: 0; padding-right: 0; }
   .kiosk-hero-title { max-width: 170px; font-size: 17px; }
-  .booth-stamp { height: 32px; min-width: 32px; font-size: 12px; padding: 0 7px; }
+  .booth-stamp { height: 32px; line-height: 32px; min-width: 32px; font-size: 12px; padding: 0 7px; }
 }
 
 /* 商品卡片：保留柔光圆形加购钮 + 暖黄优惠贴纸 */
@@ -2713,6 +2898,7 @@ input:disabled, select:disabled, textarea:disabled { color: var(--ink-3); opacit
   width: 20px;
   height: 20px;
 }
+.cart-thumb.cat-placeholder span, .side-cart-thumb.cat-placeholder span,
 .row-thumb.cat-placeholder span,
 .menu-card-cover.sold-out .cat-placeholder span,
 .pos-card.sold-out .cat-placeholder span { display: none; }
@@ -2993,7 +3179,7 @@ button:active:not(:disabled),
 }
 .cash-quick-btn {
   flex: 1 1 auto;
-  min-height: 32px;
+  min-height: 44px;
   padding: 0 8px;
   border-radius: var(--r-sm);
   border: 1px solid var(--line-strong);
@@ -3026,7 +3212,36 @@ button:active:not(:disabled),
   border-color: var(--danger-line);
   color: var(--danger);
 }
-.cash-change-banner strong { font-size: var(--fs-body); }
+.cash-change-banner strong { font-size: var(--fs-body); text-align: right; }
+.cash-change-banner span { flex: none; }
+.cash-tender .link-btn { min-height: 32px; }
+.cash-tender .field-label { align-items: center; }
+.cash-tender input[aria-invalid="true"] { border-color: var(--danger); }
+.ticket-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: var(--sp-4); }
+.ticket-actions button { min-height: 48px; }
+.ticket-actions .primary { flex: 2 1 120px; }
+.ticket-change { display: flex; justify-content: center; flex-wrap: wrap; gap: var(--sp-3); margin-top: 10px; }
+.ticket-change strong { color: var(--accent); }
+.ord-items, .ord-qr, .modal h2, .kiosk .card { overflow-wrap: anywhere; }
+@container (max-width: 470px) {
+  .ticket-actions > button:last-child { width: 100%; }
+}
+@container (min-width: 760px) {
+  .kiosk-order-page:not(.has-qr) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "no staff" "items staff" "err err";
+    align-items: start;
+    align-content: start;
+    gap: var(--sp-4);
+  }
+  .kiosk-order-page:not(.has-qr):has(.ord-price-warning) {
+    grid-template-areas: "review review" "no staff" "items staff" "err err";
+  }
+  .kiosk-order-page .ord-price-warning { grid-area: review; }
+  .kiosk-order-page > button.ord-staff { align-self: center; }
+}
+.kiosk-order-page > .card + .card { margin-top: 0; }
 
 /* 摊主收银卡片内联加减与优惠价格展示 */
 .pos-price-col {
@@ -3090,11 +3305,172 @@ button:active:not(:disabled),
   color: var(--ink-2);
 }
 .kiosk-empty strong { display: block; color: var(--ink); font-size: var(--fs-lead); }
-.kiosk-empty p { margin: 8px 0 0; }
+.kiosk-empty p { margin: 8px 0 16px; }
 
-/* 放宽收银台与待付款两栏面板高度，避免现金快捷面额栏挤压订单明细 */
-.cols-side.pos-layout,
-.cols-side.queue-layout {
+.cols-side.pos-layout {
   --panel-h: calc(100vh - 192px);
   --panel-h: calc(100dvh - 192px);
+}
+
+/* 在窄屏上，让价格、库存和开关跟商品名留在同一屏。 */
+.event-roster, .stock-roster { container-type: inline-size; }
+.event-roster .cell-name, .stock-roster td:first-child { overflow-wrap: anywhere; }
+@container (max-width: 760px) {
+  :is(.event-roster, .stock-roster) table { display: block; width: 100%; }
+  :is(.event-roster, .stock-roster) tbody { display: block; }
+  .event-roster thead { display: block; position: sticky; top: 0; z-index: 1; background: var(--surface-2); }
+  .event-roster thead tr { display: flex; align-items: center; }
+  .event-roster thead th { display: flex; align-items: center; border: 0; }
+  .event-roster thead th:nth-child(2)::before { content: '全选当前'; }
+  .event-roster thead th:nth-child(n+3), .stock-roster thead { display: none; }
+  .roster-row, .stock-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
+    gap: 10px 8px;
+    padding: 12px 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  .roster-row:last-child, .stock-row:last-child { border: 0; }
+  :is(.roster-row, .stock-row) td { display: block; min-width: 0; padding: 0; border: 0; text-align: left; }
+  .roster-row td:first-child { grid-area: 1 / 1; padding-top: 5px; width: max-content; z-index: 0; }
+  .roster-row td:nth-child(2) { grid-area: 1 / 1 / 2 / -1; margin-left: 30px; }
+  .roster-row td[data-field], .stock-row td[data-field] { display: grid; gap: 5px; justify-items: start; }
+  :is(.roster-row, .stock-row) td[data-field]::before {
+    content: attr(data-field);
+    color: var(--ink-2);
+    font-size: var(--fs-caption);
+    font-weight: 500;
+  }
+  .roster-row .stock-cell { align-items: flex-start; }
+  .roster-row td input:not([type=checkbox]) { width: 100%; min-width: 0; padding-inline: 6px; }
+  .roster-row td:has(input[type=checkbox]) { align-self: center; }
+  .roster-row td[data-field]:has(input[type=checkbox]) { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+  .roster-row td input[type=checkbox] { margin: 0; height: 21px; width: 21px; }
+  .stock-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .stock-row td:first-child, .stock-row td:last-child { grid-column: 1 / -1; }
+  .stock-row .row button { flex: 1; }
+}
+@container (max-width: 345px) {
+  .roster-row td[data-field]:has(input[type=checkbox]) { flex-direction: column; align-items: start; }
+  .roster-row .row-thumb { display: none; }
+}
+
+
+.mobile-nav-open { display: none; }
+@media (max-width: 820px) {
+  .sidebar { scroll-padding-inline: 54px 8px; }
+  .sidebar .mobile-nav-open {
+    display: inline-grid;
+    place-items: center;
+    position: sticky;
+    left: 0;
+    flex: 0 0 44px;
+    height: 44px;
+    padding: 0;
+    z-index: 1;
+    box-shadow: -12px 0 0 7px var(--sidebar-bg), 5px 0 5px var(--sidebar-bg);
+    color: var(--ink);
+    background: var(--surface);
+  }
+}
+.mobile-nav-dialog :is(.sidebar-scroll, .nav-group, .side-bottom) {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+.mobile-nav-dialog .nav-group, .mobile-nav-dialog .nav-label { grid-column: 1 / -1; }
+.mobile-nav-dialog :is(.nav-label, .side-bottom) { margin-top: var(--sp-2); }
+.mobile-nav-dialog .nav-label { color: var(--ink-2); font-size: var(--fs-small); }
+.mobile-nav-dialog a {
+  color: var(--ink);
+  background: var(--surface-2);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  min-height: 45px;
+  padding: 5px 2px;
+  gap: 3px;
+  text-decoration: none;
+  font-size: var(--fs-small);
+  border-radius: var(--r-md);
+}
+.mobile-nav-dialog a.active { color: var(--accent); background: var(--accent-soft); font-weight: 700; }
+.mobile-nav-dialog .side-note { display: none; }
+.mobile-nav-dialog .side-bottom button { grid-column: -3 / -1; }
+
+
+.closing-actions { margin-bottom: var(--sp-3); }
+.product-roster, .join-roster { container-type: inline-size; }
+.product-row td, .join-roster .cell-body { overflow-wrap: anywhere; }
+.product-row td { vertical-align: middle; }
+.product-row button + button { margin-left: 6px; }
+.product-row td:last-child { min-width: 130px; }
+@container (max-width: 680px) {
+  :is(.product-roster, .join-roster) table { display: block; width: 100%; }
+  :is(.product-roster, .join-roster) thead { display: none; }
+  :is(.product-roster, .join-roster) tbody { display: block; }
+  .product-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 12px;
+    gap: 6px;
+    align-items: center;
+    border-bottom: 1px solid var(--line);
+  }
+  .product-row:last-child, .join-row:last-child { border: 0; }
+  .product-row td, .join-row td { border: 0; padding: 0; min-width: 0; }
+  .product-row td:first-child, .product-row td:nth-child(5) { grid-column: 1 / -1; }
+  .product-row td:nth-child(2), .product-row td:nth-child(3) { color: var(--ink-2); }
+  .product-row td:nth-child(2)::before { content: '分类　'; }
+  .product-row td:nth-child(3) { text-align: right; }
+  .product-row td:nth-child(5) { grid-row: 2; }
+  .product-row td:nth-child(4) { text-align: left; white-space: normal; font-weight: 700; }
+  .product-row td:last-child { min-width: 0; text-align: right; }
+  .join-row {
+    display: grid;
+    grid-template-columns: 22px 1fr 1fr;
+    align-items: center;
+    gap: 4px 8px;
+    border-bottom: 1px solid var(--line);
+    padding: 10px;
+    overflow-wrap: anywhere;
+  }
+  .join-row td:first-child { grid-row: span 2; }
+  .join-row td:nth-child(2) { grid-column: span 2; }
+}
+
+/* 说明书，沿用后台表单和正文样式。 */
+.page.manual { overflow-wrap: anywhere; }
+.manual .row h1 { margin: 0; }
+.manual-search { display: flex; gap: 10px; flex-wrap: wrap; margin: 18px 0 8px; }
+.manual-search input { min-width: 0; flex: 2 1 210px; }
+.manual-search select { min-width: 0; max-width: 100%; flex: 1 1 190px; }
+.manual-results { justify-content: space-between; }
+.manual-results span { flex: 1; }
+.manual section { line-height: 1.75; }
+.manual section:first-of-type h2 { margin-top: 14px; }
+.manual section strong { font-weight: 600; }
+
+/* 分类名称和可见性开关在小屏上成对显示，不需要横向找列。 */
+.category-row .check span { display: none; }
+.category-row .check { margin: 0; }
+@media (max-width: 640px) {
+  .table-wrap.category-table { max-height: none; overflow: visible; }
+  .category-table :is(table, tbody) { display: block; width: 100%; }
+  .category-table thead { display: none; }
+  .category-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding: 10px;
+    gap: 8px;
+  }
+  .category-row + .category-row { border-top: 1px solid var(--line); }
+  .category-row td { padding: 0; border: 0; min-width: 0; }
+  .category-row td:first-child input { width: 100%; min-width: 0; }
+  .category-row td:last-child { text-align: right; }
+  .category-row .check { min-height: 40px; }
+  .category-row .check span { display: inline; }
 }

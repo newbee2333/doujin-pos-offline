@@ -40,21 +40,16 @@ export default function AddProductsModal({
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
-  const grouped = useMemo(() => {
-    const m = new Map<string, NotAddedItem[]>();
-    for (const v of notAdded) {
-      const arr = m.get(v.pname) ?? [];
-      arr.push(v);
-      m.set(v.pname, arr);
-    }
-    return Array.from(m.entries());
-  }, [notAdded]);
-
-  const allIds = useMemo(() => notAdded.map((v) => v.id), [notAdded]);
+  const [query, setQuery] = useState('');
+  const visible = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return !needle ? notAdded : notAdded.filter(v => [v.pname, v.name, v.category, v.sku].some(s => s?.toLowerCase().includes(needle)));
+  }, [query, notAdded]);
+  const selectedHere = visible.filter(v => selected.has(v.id)).length;
 
   async function doExisting() {
     if (!selected.size) {
-      setError('请至少勾选一个商品');
+      setError('请至少选择一个规格');
       return;
     }
     setBusy(true);
@@ -72,7 +67,7 @@ export default function AddProductsModal({
   return (
     <Modal
       title="添加商品到本场"
-      onClose={onClose}
+      onClose={busy ? undefined : onClose}
       actions={
         <>
           <button onClick={onClose} disabled={busy}>
@@ -90,52 +85,45 @@ export default function AddProductsModal({
           <>
             <div className="row">
               <p className="tiny muted" style={{ margin: 0, flex: 1, minWidth: 200 }}>
-                勾选要加入本场的商品。本场价格默认沿用商品默认价格，之后可以在「参展商品」表里逐个改。
+                币种相同时沿用默认价，加入后可以修改。
               </p>
               <button onClick={onCreateNew} disabled={busy}>
                 + 新增商品
               </button>
             </div>
-            {/* 商品多的时候逐个点太慢：整批加入是常见动作，给一对全选 / 取消全选。
-                取消全选只在有选中项时可点，避免点了个没反应的按钮。 */}
-            <div className="row" style={{ marginTop: 2 }}>
-              <button
-                className="small"
-                disabled={busy || selected.size === allIds.length}
-                onClick={() => setSelected(new Set(allIds))}
-              >
-                全选
+            <div className="row">
+              <input type="search" aria-label="搜索待加入商品" placeholder="搜商品、规格、分类或编号"
+                value={query} onChange={e => setQuery(e.target.value)} style={{ maxWidth: 300 }} />
+              <button className="small" disabled={busy || selectedHere === visible.length}
+                onClick={() => setSelected(new Set([...selected, ...visible.map(v => v.id)]))}>
+                {query.trim() ? '全选搜索结果' : '全选'}
               </button>
-              <button
-                className="small"
-                disabled={busy || selected.size === 0}
-                onClick={() => setSelected(new Set())}
-              >
+              <button className="small" disabled={busy || !selected.size} onClick={() => setSelected(new Set())}>
                 取消全选
               </button>
-              <span className="small muted">
-                已选 {selected.size} / {notAdded.length}
+              <span className="small muted">已选 {selected.size} / {notAdded.length}
+                {selected.size > selectedHere ? `，其中 ${selected.size - selectedHere} 个不在当前结果中` : ''}
               </span>
             </div>
-            <div className="table-wrap" style={{ maxHeight: '40vh' }}>
+            <div className="table-wrap join-roster" style={{ maxHeight: '40vh' }}>
               <table>
                 <thead>
                   <tr>
                     <th />
                     <th>商品</th>
                     <th>规格</th>
-                    <th>SKU</th>
+                    <th>商品编号</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {grouped.flatMap(([pname, vs]) =>
-                    vs.map((v) => (
-                      <tr key={v.id}>
+                  {!visible.length && <tr><td colSpan={4} className="center">没找到符合条件的商品。</td></tr>}
+                  {visible.map(v => (
+                      <tr className="join-row" key={v.id}>
                         <td>
                           <input
                             type="checkbox"
                             checked={selected.has(v.id)}
-                            aria-label={`选择 ${pname}`}
+                            aria-label={`选择 ${v.pname} ${v.name}`}
                             onChange={(e) => {
                               const s = new Set(selected);
                               if (e.target.checked) s.add(v.id);
@@ -147,9 +135,9 @@ export default function AddProductsModal({
                         <td>
                           {/* 同名商品靠封面和分类区分，光看名字容易勾错 */}
                           <span className="cell-product">
-                            <AssetImage assetId={v.cover ?? null} alt={pname} className="row-thumb" />
+                            <AssetImage assetId={v.cover ?? null} alt={v.pname} className="row-thumb" />
                             <span className="cell-body">
-                              <span>{pname}</span>
+                              <span>{v.pname}</span>
                               {v.category ? (
                                 <span className="tiny muted" style={{ display: 'block' }}>
                                   {v.category}
@@ -161,8 +149,7 @@ export default function AddProductsModal({
                         <td>{v.name}</td>
                         <td className="tiny muted">{v.sku ?? '—'}</td>
                       </tr>
-                    ))
-                  )}
+                  ))}
                 </tbody>
               </table>
             </div>
@@ -170,13 +157,12 @@ export default function AddProductsModal({
         ) : (
           <div className="col">
             <div className="notice info">
-              还没有可以「直接加入」的商品——所有商品都已经在本场了，或者商品库还是空的。
+              没有可添加的商品，请新建商品或切换分类。
             </div>
             <div className="row">
               <button className="primary" onClick={onCreateNew} disabled={busy}>
-                + 新增商品并加入本场
+                新建并加入本场
               </button>
-              <span className="tiny muted">用和「商品」页完全一样的表单，含封面、说明、原作等全部字段。</span>
             </div>
           </div>
         )}

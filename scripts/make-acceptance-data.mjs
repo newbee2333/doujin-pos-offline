@@ -138,11 +138,11 @@ async function go(path) {
 try {
   say(`目标环境：${BASE}`);
   await page.goto(BASE, { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => /准备本地数据库|Doujin POS/.test(document.body.innerText || ''), null, {
+  await page.waitForFunction(() => /从空白开始|当前环境不能营业|无法打开本机数据/.test(document.body.innerText || ''), null, {
     polling: 500,
     timeout: 60000
   });
-  const create = page.getByRole('button', { name: '建立新的空数据库' });
+  const create = page.getByRole('button', { name: '从空白开始' });
   if (await create.count()) {
     await create.click();
     await page.waitForTimeout(1800);
@@ -219,7 +219,7 @@ try {
   // 导出
   await go('staff/backup');
   const dl = page.waitForEvent('download', { timeout: 180000 });
-  await page.getByRole('button', { name: '导出数据库' }).first().click();
+  await page.getByRole('button', { name: '导出备份' }).first().click();
   const download = await dl;
   mkdirSync(dirname(OUT), { recursive: true });
   const tmp = await download.path();

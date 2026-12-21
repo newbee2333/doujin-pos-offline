@@ -22,7 +22,7 @@ try {
     });
     const page = await context.newPage();
     await page.goto('http://127.0.0.1:5197');
-    await page.getByRole('button', { name: '建立新的空数据库' }).click();
+    await page.getByRole('button', { name: '从空白开始' }).click();
     await page.locator('.sidebar').waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.classList.contains('standalone-safe-frame')), standalone);
     for (const [width, height] of [[1180, 820], [820, 1180], [390, 844]]) {

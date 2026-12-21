@@ -11,6 +11,7 @@ import {
   getAsset,
   listCategories,
   setBundleComponents,
+  getProduct,
   updateProduct,
   updateVariant
 } from '../catalog';
@@ -333,9 +334,16 @@ describe('P0/P1/P2 逻辑修复回归测试', () => {
     const p1 = await createProduct({ name: 'SKU商品1', type: 'normal', category_id: catId, sku: 'DUP-001' });
     await expect(
       createProduct({ name: 'SKU商品2', type: 'normal', category_id: catId, sku: 'DUP-001' })
-    ).rejects.toThrow('SKU 在全库必须唯一');
+    ).rejects.toThrow('商品编号已在使用');
     const p2 = await createProduct({ name: 'SKU商品3', type: 'normal', category_id: catId, sku: 'DUP-002' });
-    await expect(updateVariant(p2.variantId, { sku: 'DUP-001' })).rejects.toThrow('SKU 在全库必须唯一');
+    await expect(updateVariant(p2.variantId, { sku: 'DUP-001' })).rejects.toThrow('商品编号已在使用');
+
+    await expect(updateProduct(p2.productId, { name: '这次保存失败', default_price_minor: 800 }, {
+      variants: [{ id: p2.variantId, name: '试改规格', sku: 'DUP-001' }]
+    })).rejects.toThrow('商品编号已在使用');
+    expect(await getProduct(p2.productId)).toMatchObject({
+      name: 'SKU商品3', default_price_minor: null, variants: [{ name: '默认规格', sku: 'DUP-002' }]
+    });
 
     // 套装成分不可变更库存语义类型
     const bundle = await createProduct({ name: '测试套装', type: 'bundle', category_id: catId });

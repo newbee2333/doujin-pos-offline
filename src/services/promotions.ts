@@ -22,7 +22,7 @@ export async function savePromotions(eventId: string, rules: PromotionRules): Pr
   const configs = await ex().read<{ variant_id: string; event_price_minor: number | null }>('SELECT variant_id, event_price_minor FROM event_variant_configs WHERE event_id = ?', [eventId]);
   for (const [id, adjustment] of Object.entries(rules.prices)) {
     const config = configs.find(c => c.variant_id === id);
-    if (!config || config.event_price_minor === null) throw new Error('活动商品需要先设置本场定价');
+    if (!config || config.event_price_minor === null) throw new Error('请先给参加活动的商品设置本场价格');
     adjustedUnit(config.event_price_minor, adjustment);
   }
   const next = { ...rules, version: newId(), tiers: [...rules.tiers].sort((a, b) => a.threshold - b.threshold) };
@@ -37,8 +37,18 @@ export async function quoteCart(eventId: string, lines: QuoteInputLine[], manual
   const rules = await getPromotions(eventId);
   const configs = await ex().read<{ variant_id: string; event_price_minor: number | null; type: string }>(
     'SELECT c.variant_id,c.event_price_minor,p.type FROM event_variant_configs c JOIN product_variants v ON v.id=c.variant_id JOIN products p ON p.id=v.product_id WHERE c.event_id=?', [eventId]);
+  return priceCart(lines, rules, new Map(configs.map(c => [c.variant_id, c])), manual);
+}
+
+/** 菜单可用已读取的本场配置即时计价，正式下单仍从数据库重新验证。 */
+export function priceCart(
+  lines: QuoteInputLine[],
+  rules: PromotionRules,
+  configs: Map<string, { event_price_minor: number | null; type: string }>,
+  manual?: OrderAdjustment
+) {
   const priceLines: PriceLine[] = lines.map((l, index) => {
-    const c = configs.find(c => c.variant_id === l.variantId);
+    const c = configs.get(l.variantId);
     if (!c || (c.type !== 'gift' && c.event_price_minor === null)) throw new Error('商品未设置本场价格，请刷新菜单');
     const listUnit = c.type === 'gift' ? 0 : Number(c.event_price_minor);
     return { lineId: l.lineId ?? `${l.variantId}:${index}`, variantId: l.variantId, quantity: l.quantity, listUnit,
@@ -53,10 +63,10 @@ let pinQueue: Promise<unknown> = Promise.resolve();
 export function authorizeAdjustment(pin?: string): Promise<void> {
   const check = async () => {
     if (!(await requiresAdjustmentPin())) return;
-    if (!pin) throw new Error('人工调价需要输入后台密码确认');
+    if (!pin) throw new Error('请先输入后台密码，再保存调价');
     const now = Date.now();
     const state = JSON.parse((await getSetting('security.adjustment_attempts')) ?? '{"count":0,"since":0}') as { count: number; since: number };
-    if (now - state.since < 60000 && state.count >= 5) throw new Error('密码尝试过多，请一分钟后重试');
+    if (now - state.since < 60000 && state.count >= 5) throw new Error('密码连续输错 5 次，请等一分钟再试');
     const count = now - state.since >= 60000 ? 1 : state.count + 1;
     await setSetting('security.adjustment_attempts', JSON.stringify({ count, since: count === 1 ? now : state.since }));
     if (!(await verifyPin(pin))) throw new Error('后台密码不正确');

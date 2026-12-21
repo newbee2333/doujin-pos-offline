@@ -257,6 +257,13 @@ export interface Settlement {
   created_at: string;
 }
 
+export interface StockComponent {
+  variantId: string;
+  quantity: number;
+  available: number;
+  limit: number | null;
+}
+
 /** 菜单展示用的一行商品（含本场价格与库存状态）。 */
 export interface MenuItem {
   variant_id: string;
@@ -275,6 +282,8 @@ export interface MenuItem {
   currency: Currency;
   cover_asset_id: string | null;
   available_stock: number | null;
+  /** 套装每份消耗的单品，包括没有单独上架的规格。 */
+  components?: StockComponent[];
   display_stock: boolean;
   show_exact_stock: number;
   low_stock_threshold: number;

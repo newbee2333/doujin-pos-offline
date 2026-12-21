@@ -1,34 +1,44 @@
 /** 设置、PIN、备份与恢复编排（第 21、22、24 节）。 */
 
 import { db } from '../db/client';
-import type { Slot } from '../db/client';
+import { readStoredSlot, storeSlot } from '../db/active-slot';
 import type { ImportSummary } from '../db/worker';
 import { ex, getMeta, getSetting, setSetting } from './context';
 import { DomainError } from './catalog';
 
 export interface BackupState {
   lastExportAt: string | null;
+  lastExportName: string | null;
   lastConfirmedSavedAt: string | null;
 }
 
 export async function getBackupState(): Promise<BackupState> {
-  const [lastExportAt, lastConfirmedSavedAt] = await Promise.all([
+  const [lastExportAt, lastExportName, lastConfirmedSavedAt] = await Promise.all([
     getSetting('backup.last_export_at'),
+    getSetting('backup.last_export_name'),
     getSetting('backup.last_confirmed_saved_at')
   ]);
-  return { lastExportAt, lastConfirmedSavedAt };
+  return { lastExportAt, lastExportName, lastConfirmedSavedAt };
 }
 
 /** 导出生成成功 ≠ 用户已保存。两者分别记录。 */
-export async function markExported(): Promise<void> {
-  await setSetting('backup.last_export_at', new Date().toISOString());
+export async function markExported(filename = ''): Promise<void> {
+  await ex().tx(['backup.last_export_at', 'backup.last_export_name'].map((key, i) => ({
+    t: 'run', sql: 'INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+    params: [key, i ? filename : new Date().toISOString()]
+  })));
 }
 
-export async function markConfirmedSaved(): Promise<void> {
-  await setSetting('backup.last_confirmed_saved_at', new Date().toISOString());
+export async function markConfirmedSaved(expectedExport?: string): Promise<void> {
+  const exported = expectedExport ?? (await getSetting('backup.last_export_at'));
+  if (!exported) throw new Error('请先导出一份备份');
+  await ex().tx([
+    { t: 'assert', sql: "SELECT value FROM settings WHERE key='backup.last_export_at'", equals: exported, message: '已经导出了更新的备份，请核对最新的文件。' },
+    { t: 'run', sql: "INSERT INTO settings (key,value) VALUES ('backup.last_confirmed_saved_at',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+      params: [new Date().toISOString()] }
+  ]);
 }
 
-/** Missing setting preserves the default landscape side cart for existing databases. */
 export async function getLandscapeCartEnabled(): Promise<boolean> {
   return (await getSetting('ui.landscape_side_cart')) !== '0';
 }
@@ -50,7 +60,8 @@ const BACKUP_REMIND_HOURS = 24;
 
 export async function shouldRemindBackup(): Promise<boolean> {
   const state = await getBackupState();
-  const ref = state.lastConfirmedSavedAt ?? state.lastExportAt;
+  if (state.lastExportAt && state.lastExportAt > (state.lastConfirmedSavedAt ?? '')) return true;
+  const ref = state.lastConfirmedSavedAt;
   if (!ref) return true;
   const elapsed = Date.now() - new Date(ref).getTime();
   return elapsed > BACKUP_REMIND_HOURS * 3600 * 1000;
@@ -103,6 +114,16 @@ export async function getCurrentEventId(): Promise<string | null> {
   return (await getSetting('app.current_event_id')) || null;
 }
 
+/** 旧备份可能没记录上次查看的展会，或保留了已删除的草稿。 */
+export async function resolveCurrentEventId(): Promise<string | null> {
+  const selected = await getCurrentEventId();
+  const row = await ex().readOne<{ id: string }>(
+    "SELECT id FROM events ORDER BY (id = ?) DESC, (status = 'active') DESC, created_at DESC, id LIMIT 1",
+    [selected ?? '']
+  );
+  return row?.id ?? null;
+}
+
 export async function setCurrentEventId(id: string | null): Promise<void> {
   await setSetting('app.current_event_id', id ?? '');
 }
@@ -111,7 +132,7 @@ export async function setCurrentEventId(id: string | null): Promise<void> {
 
 export function suggestFileName(eventName?: string): string {
   const d = new Date();
-  const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
+  const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}${String(d.getSeconds()).padStart(2, '0')}`;
   const base = (eventName ?? 'circle').replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 40) || 'circle';
   return `${base}-${stamp}.sqlite3`;
 }
@@ -127,7 +148,7 @@ export async function saveBytes(bytes: Uint8Array, filename: string): Promise<'p
     try {
       const handle = await w.showSaveFilePicker({
         suggestedName: filename,
-        types: [{ description: 'SQLite 数据库', accept: { 'application/x-sqlite3': ['.sqlite3', '.db'] } }]
+        types: [{ description: 'Doujin POS 备份', accept: { 'application/x-sqlite3': ['.sqlite3', '.db'] } }]
       });
       const writable = await handle.createWritable();
       await writable.write(bytes);
@@ -163,7 +184,7 @@ export async function shareBytes(bytes: Uint8Array, filename: string): Promise<b
   const file = new File([bytes as unknown as BlobPart], filename, { type: 'application/x-sqlite3' });
   if (!navigator.canShare!({ files: [file] })) return false;
   try {
-    await navigator.share!({ files: [file], title: 'Doujin POS 数据库导出' });
+    await navigator.share!({ files: [file], title: 'Doujin POS 备份' });
     return true;
   } catch {
     return false;
@@ -173,7 +194,7 @@ export async function shareBytes(bytes: Uint8Array, filename: string): Promise<b
 export async function exportDatabase(filename: string): Promise<{ bytes: Uint8Array; mode: 'picker' | 'download' }> {
   const { bytes } = await db.exportDb();
   const mode = await saveBytes(bytes, filename);
-  await markExported();
+  await markExported(filename);
   return { bytes, mode };
 }
 
@@ -186,6 +207,8 @@ export interface ReplacePreview {
     orderCount: number;
     completedOrderCount: number;
     eventCount: number;
+    productCount: number;
+    pendingCount: number;
   };
   candidate: ImportSummary;
   warnings: string[];
@@ -193,19 +216,21 @@ export interface ReplacePreview {
 
 export async function stageImport(bytes: Uint8Array): Promise<ReplacePreview> {
   const current = await db.status();
-  const [currentEvents, currentOrders, currentCompleted] = await Promise.all([
+  const [currentEvents, currentOrders, currentCompleted, currentProducts, pending] = await Promise.all([
     db.read<{ c: number }>('SELECT COUNT(*) AS c FROM events'),
     db.read<{ c: number }>('SELECT COUNT(*) AS c FROM orders'),
-    db.read<{ c: number }>("SELECT COUNT(*) AS c FROM orders WHERE status = 'completed'")
+    db.read<{ c: number }>("SELECT COUNT(*) AS c FROM orders WHERE status = 'completed'"),
+    db.read<{ c: number }>('SELECT COUNT(*) AS c FROM products'),
+    db.read<{ c: number }>("SELECT COUNT(*) AS c FROM orders WHERE status = 'pending_payment'")
   ]);
   const candidate = await db.importStage(bytes);
   const warnings: string[] = [];
   if (candidate.datasetId !== current.datasetId) {
-    warnings.push('这份备份来自另一个数据库，恢复后会覆盖当前设备上的全部营业数据');
+    if (currentEvents[0]?.c || currentOrders[0]?.c || currentProducts[0]?.c) {
+      warnings.push('这份备份和本机的记录来自不同的账本，请核对展会和订单。');
+    }
   } else if (candidate.revision < current.revision) {
-    warnings.push('待导入的副本比当前数据更旧，当前设备上的新成交可能被覆盖');
-  } else {
-    warnings.push('整库替换不会合并任何本地独有修改，请确认当前数据已另外保存');
+    warnings.push('导出这份备份后，本机的记录有变化。请核对有没有漏掉新订单。');
   }
   return {
     current: {
@@ -213,21 +238,31 @@ export async function stageImport(bytes: Uint8Array): Promise<ReplacePreview> {
       revision: current.revision,
       orderCount: Number(currentOrders[0]?.c ?? 0),
       completedOrderCount: Number(currentCompleted[0]?.c ?? 0),
-      eventCount: Number(currentEvents[0]?.c ?? 0)
+      eventCount: Number(currentEvents[0]?.c ?? 0),
+      productCount: Number(currentProducts[0]?.c ?? 0),
+      pendingCount: Number(pending[0]?.c ?? 0)
     },
     candidate,
     warnings
   };
 }
 
-export async function commitImport(): Promise<Slot> {
+export async function commitImport() {
+  const previous = (await db.status()).slot;
+  if (readStoredSlot() !== previous) throw new Error('当前打开的数据已变化，请刷新后重试。');
   const { slot } = await db.importCommit();
-  // 关键：启动指针必须跟着切。db.active_slot 只是数据库里的一条 setting，
-  // 而下次启动读的是 localStorage 的启动指针——只写前者的话，
-  // 重开就会打开旧库，表现为"导入成功、重启又变回原来的数据"。
-  storeSlot(slot);
-  await setSetting('db.active_slot', slot);
-  return slot;
+  try {
+    await setSetting('db.active_slot', slot);
+    const status = await db.status();
+    const eventId = await resolveCurrentEventId();
+    storeSlot(slot);
+    return { status, eventId };
+  } catch (e) {
+    // 若浏览器无法记住新文件，本次会话也继续使用原文件，避免重开后订单消失。
+    await db.init(previous);
+    if (readStoredSlot() !== previous) storeSlot(previous);
+    throw e;
+  }
 }
 
 /* ------------------------------------------------------------ 新建空库 */
@@ -240,6 +275,7 @@ export interface NewDatabasePreview {
     eventCount: number;
     orderCount: number;
     completedOrderCount: number;
+    pendingCount: number;
     productCount: number;
   };
   backup: BackupState;
@@ -252,12 +288,13 @@ export interface NewDatabasePreview {
  * dataset_id / revision 本来就在 metadata 表里，不必绕到 Worker 的 status。
  */
 export async function previewNewDatabase(): Promise<NewDatabasePreview> {
-  const [datasetId, revision, events, orders, completed, products, backup] = await Promise.all([
+  const [datasetId, revision, events, orders, completed, pending, products, backup] = await Promise.all([
     getMeta('dataset_id'),
     getMeta('revision'),
     ex().readOne<{ c: number }>('SELECT COUNT(*) AS c FROM events'),
     ex().readOne<{ c: number }>('SELECT COUNT(*) AS c FROM orders'),
     ex().readOne<{ c: number }>("SELECT COUNT(*) AS c FROM orders WHERE status = 'completed'"),
+    ex().readOne<{ c: number }>("SELECT COUNT(*) AS c FROM orders WHERE status = 'pending_payment'"),
     ex().readOne<{ c: number }>('SELECT COUNT(*) AS c FROM products'),
     getBackupState()
   ]);
@@ -268,6 +305,7 @@ export async function previewNewDatabase(): Promise<NewDatabasePreview> {
       eventCount: Number(events?.c ?? 0),
       orderCount: Number(orders?.c ?? 0),
       completedOrderCount: Number(completed?.c ?? 0),
+      pendingCount: Number(pending?.c ?? 0),
       productCount: Number(products?.c ?? 0)
     },
     backup
@@ -280,24 +318,7 @@ export async function previewNewDatabase(): Promise<NewDatabasePreview> {
  * 调用方必须自己做会话重置（见 Setup 的 doCommit）：整库换掉之后，
  * 购物车、当前订单、当前展会、后台解锁状态说的都是**旧库**的东西。
  */
-export async function createEmptyDatabase(): Promise<Slot> {
+export async function createEmptyDatabase() {
   await db.newStage();
   return commitImport();
-}
-
-export function readStoredSlot(): Slot {
-  try {
-    const v = localStorage.getItem('doujin-pos:active-slot');
-    return v === 'b' ? 'b' : 'a';
-  } catch {
-    return 'a';
-  }
-}
-
-export function storeSlot(slot: Slot) {
-  try {
-    localStorage.setItem('doujin-pos:active-slot', slot);
-  } catch {
-    /* 忽略 */
-  }
 }

@@ -17,9 +17,7 @@ import {
   createProduct,
   getBundleComponents,
   listProducts,
-  setBundleComponents,
-  updateProduct,
-  updateVariant
+  updateProduct
 } from '../services/catalog';
 import { hashBytes, prepareProductImage, type PreparedAsset } from '../domain/image';
 import { minorToInput, parseAmountToMinor } from '../domain/money';
@@ -51,10 +49,10 @@ export const TYPE_LABEL: Record<ProductType, string> = {
  * 光看四个名字看不出差别在哪，真正要讲清的是「库存怎么算」。
  */
 export const TYPE_HINT: Record<ProductType, string> = {
-  normal: '卖一件就扣自己一件。',
-  bundle: '自己没有库存。卖一套时按下面「套装成分」里的数量，同时扣掉几样别的商品。',
-  gift: '不收钱（按 0 元记账），但照常扣自己的库存。',
-  non_stock: '无料、宣传品这类，卖多少都不扣库存。'
+  normal: '每卖出一件，库存就减少一件。',
+  bundle: '每卖出一套，按套装内各款商品的件数扣库存。',
+  gift: '免费赠送。每送出一件，库存就减少一件。',
+  non_stock: '只记录售出件数，不限制库存。'
 };
 
 /** 系统生成的规格名。不允许改，也不允许再新增别的规格。 */
@@ -228,18 +226,18 @@ export function ProductEditorModal({
     try {
       // 成分自检放在最前面：写到一半被服务端拒掉，商品那部分已经落盘了，现场很难解释。
       if (isBundle && !componentsLoading && !bundleComps.length) {
-        throw new Error('套装至少要有一个成分');
+        throw new Error('请至少选一款商品加入套装');
       }
       const willWriteComps = isBundle && bundleComps.length > 0 && (compsTouched || !editing);
       if (willWriteComps) {
-        if (bundleComps.some((c) => !c.component_variant_id)) throw new Error('请为每个成分选择一个商品规格');
+        if (bundleComps.some((c) => !c.component_variant_id)) throw new Error('请为套装里的每款商品选好规格');
         const ids = bundleComps.map((c) => c.component_variant_id);
-        if (new Set(ids).size !== ids.length) throw new Error('同一成分请合并为一条');
-        if (bundleComps.some(c => !Number.isSafeInteger(c.quantity) || c.quantity <= 0)) throw new Error('每项成分的用量必须为正整数');
-        if (ids.some(id => !bundleOptions.some(option => option.id === id))) throw new Error('存在不可用的成分，请重新选择商品');
+        if (new Set(ids).size !== ids.length) throw new Error('同一款商品只要选一次，再填每套的件数');
+        if (bundleComps.some(c => !Number.isSafeInteger(c.quantity) || c.quantity <= 0)) throw new Error('每款商品至少放 1 件，请填整数');
+        if (ids.some(id => !bundleOptions.some(option => option.id === id))) throw new Error('套装里有商品已无法使用，请重新选择');
       }
 
-      const priceMinor = parsePrice();
+      const priceMinor = form.type === 'gift' ? 0 : parsePrice();
       const base = {
         name: form.name.trim(),
         short_name: form.short_name.trim() || null,
@@ -254,36 +252,29 @@ export function ProductEditorModal({
       };
 
       if (product) {
-        await updateProduct(product.id, base);
-        // SKU 跟着「保存」一起落盘。原来是每敲一个字就写一次库，
-        // 既和同一个弹窗里的「保存/取消」语义不一致，也会白写很多次。
-        for (const v of variants) {
-          const before = product.variants.find((x) => x.id === v.id);
-          if (!before) continue;
-          const nextName = v.name.trim() || DEFAULT_VARIANT;
-          const nextSku = v.sku.trim() || '';
-          if (nextName !== before.name) await updateVariant(v.id, { name: nextName });
-          if (nextSku !== (before.sku ?? '')) await updateVariant(v.id, { sku: nextSku || null });
-        }
-        if (willWriteComps && product.variants[0]) {
-          await setBundleComponents(product.variants[0].id, bundleComps);
-        }
+        const changed = variants.filter(v => {
+          const previous = product.variants.find(x => x.id === v.id);
+          return previous && (previous.name !== (v.name.trim() || DEFAULT_VARIANT) || (previous.sku ?? '') !== v.sku.trim());
+        });
+        await updateProduct(product.id, base, {
+          variants: changed,
+          bundle: willWriteComps && product.variants[0]
+            ? { variantId: product.variants[0].id, components: bundleComps }
+            : undefined
+        });
         onSaved({ productId: product.id });
       } else {
         const created = await createProduct({
           ...base,
           variantName: variants[0]?.name.trim() || DEFAULT_VARIANT,
           sku: variants[0]?.sku.trim() || null
-        });
-        // 成分要指向新建出来的这个规格，所以只能建完再写。
-        // 这样「新建套装」一次就能配齐，不用先保存、再点一次「编辑」回来补。
-        if (willWriteComps) await setBundleComponents(created.variantId, bundleComps);
+        }, willWriteComps ? bundleComps : undefined);
         onSaved({ productId: created.productId, variantId: created.variantId });
       }
     } catch (e) {
       const message = errorMessage(e);
       setError(message);
-      const key = /SKU/.test(message) ? 'sku' : /金额|价格|日元/.test(message) ? 'price' : /成分|套装/.test(message) ? 'components' : /名称/.test(message) ? 'name' : '';
+      const key = /SKU|商品编号/.test(message) ? 'sku' : /金额|价格|日元/.test(message) ? 'price' : /成分|套装/.test(message) ? 'components' : /名称/.test(message) ? 'name' : '';
       if (key) {
         setFieldErrors({ [key]: message });
         requestAnimationFrame(() => {
@@ -303,8 +294,8 @@ export function ProductEditorModal({
     <Modal
       title={editing ? `编辑：${product!.name}` : '新增商品'}
       className="product-editor-modal"
-      subheader={<nav className="editor-section-nav" aria-label="商品编辑分组">{[['product-basic', '基本信息'], ['product-art', '图片说明'], ['product-display', '分类展示'], ['product-variants', '规格 / SKU'], ...(isBundle ? [['product-components', '套装成分']] : [])].map(([id, label]) => <button type="button" key={id} onClick={() => document.getElementById(id)?.scrollIntoView({ block: 'start' })}>{label}</button>)}</nav>}
-      onClose={onClose}
+      subheader={<nav className="editor-section-nav" aria-label="商品编辑分组">{[['product-basic', '基本信息'], ['product-art', '图片说明'], ['product-display', '分类展示'], ['product-variants', '规格与编号'], ...(isBundle ? [['product-components', '套装内容']] : [])].map(([id, label]) => <button type="button" key={id} onClick={() => document.getElementById(id)?.scrollIntoView({ block: 'start' })}>{label}</button>)}</nav>}
+      onClose={busy ? undefined : onClose}
       actions={
         <>
           <button onClick={onClose} disabled={busy}>
@@ -320,19 +311,21 @@ export function ProductEditorModal({
       <div className="product-editor-content" ref={editorContent}>
         <section className="editor-section" id="product-basic">
           <h3>基本信息</h3>
-          <p className="tiny muted">名称用于菜单展示；默认价格可留空，在展会里单独设置本场售价。</p>
+          {form.type !== 'gift' && <p className="tiny muted">默认价格可留空，参展时再定价。</p>}
           <div className="grid cols-2">
           <Field label="名称">
             <input aria-required="true" data-error-field="name" aria-invalid={!!fieldErrors.name} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           </Field>
           <Field label="默认价格">
             <input
-              value={form.default_price}
+              inputMode={form.default_currency === 'JPY' ? 'numeric' : 'decimal'}
+              disabled={form.type === 'gift'}
+              value={form.type === 'gift' ? '0' : form.default_price}
               data-error-field="price" aria-invalid={!!fieldErrors.price}
               onChange={(e) => setForm({ ...form, default_price: e.target.value })}
               placeholder={form.default_currency === 'CNY' ? '0.00' : '0'}
             />
-            {fieldErrors.price ? <span className="field-error">{fieldErrors.price}</span> : null}
+            {form.type !== 'gift' && fieldErrors.price ? <span className="field-error">{fieldErrors.price}</span> : null}
           </Field>
           <Field label="币种">
             <select
@@ -355,13 +348,11 @@ export function ProductEditorModal({
           </div>
         {/* 分类不决定扣库方式，保留提示防止把「套装」分类当成组合套装。 */}
         <p className="tiny muted" style={{ marginTop: -4, marginBottom: 0 }}>
-          「菜单分类」只决定它摆在游客菜单的哪一栏，不影响库存怎么算。
-          「库存类型」{TYPE_LABEL[form.type]}：{TYPE_HINT[form.type]}
+          {TYPE_HINT[form.type]}
         </p>
         {categoryIsBundleish ? (
           <div className="notice info">
-            分类选的是「套装」，但「库存类型」不是「组合套装」—— 这样它只是一件普通的商品，
-            卖出去只扣自己的库存。要按套装扣库存，把「库存类型」改成「组合套装」。
+            「套装」是菜单分类。要扣减单品库存，请把「库存类型」改成「组合套装」。
           </div>
         ) : null}
 
@@ -369,13 +360,13 @@ export function ProductEditorModal({
         <section className="editor-section" id="product-art">
           <h3>图片与说明</h3>
         <AssetEditor
-          label="封面图（自动压缩到最大边 1600px）"
+          label="封面图"
           assetId={coverId}
           onChange={setCoverId}
           onPick={onCover}
         />
 
-        <Field label="说明（纯文本展示）">
+        <Field label="商品介绍">
           <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
         </Field>
 
@@ -405,7 +396,7 @@ export function ProductEditorModal({
           </div>
         </section>
         <section className="editor-section" id="product-variants">
-          <h3>规格与 SKU</h3>
+          <h3>规格与编号</h3>
           {variants.map((v, i) => (
             <div key={v.id} className="row tight" style={{ marginTop: i ? 6 : 0 }}>
               {/* 规格名可以改。留空会回退成「默认规格」（后端不允许空名）。
@@ -422,8 +413,8 @@ export function ProductEditorModal({
               <input
                 value={v.sku}
                 data-error-field="sku" aria-invalid={!!fieldErrors.sku}
-                placeholder="SKU（全库唯一，可留空）"
-                aria-label={`${v.name} 的 SKU`}
+                placeholder="商品编号（选填）"
+                aria-label={`${v.name} 的商品编号`}
                 onChange={(e) =>
                   setVariants((prev) => prev.map((x, j) => (j === i ? { ...x, sku: e.target.value } : x)))
                 }
@@ -431,32 +422,27 @@ export function ProductEditorModal({
               />
             </div>
           ))}
+          {fieldErrors.sku && <span className="field-error">{fieldErrors.sku}</span>}
           <p className="tiny muted" style={{ marginTop: 6, marginBottom: 0 }}>
-            一件商品只有一个规格。名字可以改（比如「上册」「带特典」），改名后会显示在游客菜单的副标题上；
-            留空则回退成「默认规格」。SKU 用来和自己的表格对账，可以留空。
+            顾客能看到规格名，如「上册」「带特典」。商品编号方便对照自己的清单，不能重复。
           </p>
         </section>
 
         {isBundle ? (
           <section className="bundle-comps editor-section" id="product-components" data-error-field="components" tabIndex={-1}>
-            <h3>套装成分</h3>
-            <p className="tiny muted">
-              套装只消耗成分的库存，自身不持有库存。成分只能是普通库存商品。
-              {editing ? '保存后生效。' : '创建时一起写入，不用先保存再回来配。'}
-            </p>
+            <h3>套装内容</h3>
+            <p className="tiny muted">套装只能包含「普通库存」商品。</p>
             {componentsLoading ? <p className="small muted" role="status">正在读取套装商品…</p> : null}
             {componentsError ? <div className="col"><ErrorBox message={componentsError} /><button onClick={() => { bundleSource.reload(); storedComponents.reload(); }}>重新读取</button></div> : null}
             {!componentsLoading && !componentsError && !bundleOptions.length ? (
               <div className="notice info">
-                还没有「普通库存」商品的规格可以选。先把要打包进去的商品建成「普通库存」类型，
-                再回来配套装成分。
+                请先新建一款「普通库存」商品。
               </div>
             ) : null}
             {!componentsLoading ? bundleComps.map((c, i) => <BundleComponentRow key={c.component_variant_id} component={c}
               option={bundleOptions.find(option => option.id === c.component_variant_id)}
               onQuantity={quantity => editComps(bundleComps.map((row, j) => j === i ? { ...row, quantity } : row))}
               onRemove={() => editComps(bundleComps.filter((_, j) => j !== i))} />) : null}
-            {!componentsLoading && !componentsError && !bundleComps.length && bundleOptions.length ? <p className="small muted">还未选择商品，可一次勾选多项。</p> : null}
             <button
               ref={componentButton}
               className="small"
@@ -466,12 +452,12 @@ export function ProductEditorModal({
                 setSelectingComponents(true);
               }}
             >
-              {bundleComps.length ? '选择 / 添加商品' : '选择套装商品'}
+              选择套装商品
             </button>
           </section>
         ) : null}
 
-        <ErrorBox message={error} />
+        {!fieldErrors.sku && !fieldErrors.price && <ErrorBox message={error} />}
       </div>
     </Modal>
   );

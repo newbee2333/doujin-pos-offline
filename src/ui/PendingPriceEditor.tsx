@@ -3,7 +3,7 @@ import type { Order } from '../domain/types';
 import { newId } from '../domain/ids';
 import { adjustPendingPrice, beginOrderAdjustment, cancelOrderAdjustment, pendingManual, pendingPriceLines, pendingRules, type AdjustmentLine } from '../services/order-pricing';
 import { getOrderDetail, type OrderDetail } from '../services/orders';
-import { errorMessage } from '../store';
+import { errorMessage, useApp } from '../store';
 import { ErrorBox, Modal } from './components';
 import { AdjustmentEditor } from './Pricing';
 
@@ -23,14 +23,14 @@ export default function PendingPriceEditor({ order, onClose, onDone }: { order: 
       onClose();
     } catch (e) {
       // 若期间订单状态或定价版本已变，不再困在弹窗内，关闭并交由父级刷新
-      setError(errorMessage(e));
+      useApp.getState().showToast(errorMessage(e));
       onClose();
     } finally {
       setBusy(false);
     }
   }
 
-  if (detail) return <>
+  if (detail) return (
     <AdjustmentEditor
       initialLines={pendingPriceLines(detail)}
       initialManual={pendingManual(detail)}
@@ -43,11 +43,10 @@ export default function PendingPriceEditor({ order, onClose, onDone }: { order: 
         onDone();
       }}
     />
-    {error && <div className="toast" role="alert">{error}</div>}
-  </>;
+  );
 
   return <Modal
-    title={order.pricing_editing ? '继续或取消调价' : '调整待付款金额'}
+    title={order.pricing_editing ? '继续调价？' : '改应收？'}
     onClose={busy ? undefined : onClose}
     actions={
       <>
@@ -67,9 +66,8 @@ export default function PendingPriceEditor({ order, onClose, onDone }: { order: 
       </>
     }
   >
-    <p>请先让顾客停止付款。调价期间收款确认和收款码会暂停显示，保存后必须重新核对新金额。</p>
-    <p className="small muted">已经在微信、支付宝等完成的付款不会随调价撤回；如已付款，请按实际到账金额核对并处理退款。</p>
-    <label className="check"><input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)}/>已核实顾客尚未付款，并告知暂时不要扫码</label>
+    <p>调价期间暂停收款，收款码会隐藏。保存后，请顾客核对新金额。</p>
+    <label className="check"><input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)}/>已确认顾客还没付款</label>
     <ErrorBox message={error}/>
   </Modal>;
 }

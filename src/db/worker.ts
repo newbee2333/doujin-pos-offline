@@ -177,17 +177,17 @@ function ensureSchema(d: any) {
 
 function applyMigrations(d: any, from: number) {
   if (from > SCHEMA_VERSION) {
-    throw new Error('数据库来自更高版本的应用，请更新应用后再打开');
+    throw new Error('本机数据来自更高版本的 Doujin POS，请更新应用后重新打开。');
   }
   if (from < SCHEMA_VERSION) {
     const steps = buildMigrationSteps(from);
     if (steps.length === 0) {
-      throw new Error(`数据库 schema 版本 ${from} 无法迁移到 ${SCHEMA_VERSION}`);
+      throw new Error(`无法转换旧版数据。请保留原数据，联系维护者。`);
     }
     execSteps(d, steps);
     const recheck = selectAll(d, 'PRAGMA integrity_check');
     if (String(recheck[0]?.integrity_check ?? '') !== 'ok') {
-      throw new Error('迁移后完整性检查未通过');
+      throw new Error('旧版数据转换后不完整。请保留原文件，联系维护者。');
     }
   }
   const currentMeta = readAllMeta(d);
@@ -309,7 +309,10 @@ export interface ImportSummary {
   completedOrderCount: number;
   productCount: number;
   latestCompletedAt: string | null;
+  pendingCount: number;
+  eventName: string | null;
   byteSize: number;
+  hasPin: boolean;
   migratedFrom: number | null;
   targetSlot: Slot;
 }
@@ -372,10 +375,10 @@ async function createEmptyStage(): Promise<ImportSummary> {
 
 async function importStage(bytes: Uint8Array): Promise<ImportSummary> {
   stagedSlot = null;
-  if (!bytes || bytes.length < 100) throw new Error('文件太小，不像一个 SQLite 数据库');
+  if (!bytes || bytes.length < 100) throw new Error('文件不完整，请选择从 Doujin POS 导出的备份。');
   const header = String.fromCharCode(...Array.from(bytes.slice(0, 15)));
   if (!header.startsWith('SQLite format 3')) {
-    throw new Error('不是有效的 SQLite 数据库文件');
+    throw new Error('这不是 Doujin POS 的备份文件。请检查文件是否选对。');
   }
 
   const target: Slot = activeSlot === 'a' ? 'b' : 'a';
@@ -389,14 +392,14 @@ async function importStage(bytes: Uint8Array): Promise<ImportSummary> {
 
     const integrity = selectAll(cand, 'PRAGMA integrity_check');
     if (String(integrity[0]?.integrity_check ?? '') !== 'ok') {
-      throw new Error('数据库完整性检查未通过');
+      throw new Error('备份文件已损坏，请换一份备份。');
     }
     const fk = selectAll(cand, 'PRAGMA foreign_key_check');
-    if (fk.length > 0) throw new Error(`外键一致性检查未通过（${fk.length} 处）`);
+    if (fk.length > 0) throw new Error(`备份中有 ${fk.length} 处记录缺失，请换一份备份。`);
 
     const appId = Number(selectAll(cand, 'PRAGMA application_id')[0]?.application_id ?? 0);
     if (appId !== APPLICATION_ID) {
-      throw new Error('这不是 Doujin POS 导出的数据库（文件头标识不匹配）');
+      throw new Error('这不是 Doujin POS 导出的备份，请重新选择。');
     }
 
     const meta = readAllMeta(cand);
@@ -408,7 +411,7 @@ async function importStage(bytes: Uint8Array): Promise<ImportSummary> {
       applyMigrations(cand, version);
       const recheck = selectAll(cand, 'PRAGMA integrity_check');
       if (String(recheck[0]?.integrity_check ?? '') !== 'ok') {
-        throw new Error('迁移后完整性检查未通过');
+        throw new Error('旧版数据转换后不完整。请保留原文件，联系维护者。');
       }
     }
 
@@ -463,7 +466,8 @@ function runInvariantChecks(d: any): string[] {
 
 function buildSummary(d: any, byteSize: number, target: Slot): ImportSummary {
   const meta = readAllMeta(d);
-  const q = (sql: string) => Number(selectAll(d, sql)[0] ? Object.values(selectAll(d, sql)[0])[0] : 0);
+  const q = (sql: string) => Number(Object.values(selectAll(d, sql)[0] ?? {})[0] ?? 0);
+  const event = selectAll(d, "SELECT name FROM events WHERE id = (SELECT value FROM settings WHERE key = 'app.current_event_id')");
   const latest = selectAll(d, "SELECT MAX(completed_at) AS m FROM orders WHERE status = 'completed'");
   return {
     datasetId: meta.dataset_id ?? null,
@@ -474,7 +478,10 @@ function buildSummary(d: any, byteSize: number, target: Slot): ImportSummary {
     completedOrderCount: q("SELECT COUNT(*) FROM orders WHERE status = 'completed'"),
     productCount: q('SELECT COUNT(*) FROM products'),
     latestCompletedAt: (latest[0]?.m as string) ?? null,
+    pendingCount: q("SELECT COUNT(*) FROM orders WHERE status = 'pending_payment'"),
+    eventName: (event[0]?.name as string) ?? null,
     byteSize,
+    hasPin: q("SELECT COUNT(*) FROM settings WHERE key = 'security.pin_hash' AND value IS NOT NULL") > 0,
     migratedFrom: null,
     targetSlot: target
   };

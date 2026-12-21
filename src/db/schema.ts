@@ -340,12 +340,12 @@ export interface Migration {
  */
 export function checkSchemaSupport(version: number): { ok: boolean; reason?: string } {
   if (!Number.isFinite(version) || version <= 0) {
-    return { ok: false, reason: '缺少有效的 schema 版本信息' };
+    return { ok: false, reason: '无法识别备份版本，请换一份备份。' };
   }
   if (version > SCHEMA_VERSION) {
     return {
       ok: false,
-      reason: `该数据库由更高版本应用生成（schema ${version} > ${SCHEMA_VERSION}），请更新应用后再导入`
+      reason: `这份备份来自更高版本的 Doujin POS，请先更新应用再恢复。`
     };
   }
   return { ok: true };

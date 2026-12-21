@@ -134,7 +134,7 @@ try {
   /* ---------------- 种数据 ---------------- */
   await page.goto(BASE, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(4500);
-  const setup = page.locator('button:text-is("建立新的空数据库")');
+  const setup = page.locator('button:text-is("从空白开始")');
   if (await setup.count()) {
     await setup.first().click();
     await page.waitForTimeout(2400);
@@ -183,7 +183,7 @@ try {
   }
   // 支付方式：现金 + 微信支付（带收款码）
   {
-    const payCard = page.locator('.card').filter({ hasText: '支付方式' }).first();
+    const payCard = page.locator('.card').filter({ hasText: '收款方式' }).first();
     for (const label of ['现金', '微信支付']) {
       const row = payCard.locator('.row').filter({ hasText: label }).first();
       if (!(await row.count())) continue;

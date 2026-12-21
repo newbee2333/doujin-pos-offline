@@ -1,35 +1,9 @@
 import { AssetImage, QtyStepper } from './components';
+import type { CartLimit } from '../domain/cart';
 import { formatAmountOnly } from '../domain/money';
 import { stockLabel, type MenuItem } from '../domain/types';
 
-/**
- * 游客菜单的商品卡片。
- *
- * 抽成共享组件是因为：它同时被「游客菜单」和「菜单预览」渲染。
- * 之前两处各自写了一份标记，结果改版只改了游客面，预览仍然显示旧卡片——
- * 而预览的唯一作用就是忠实反映游客面。共用一份能从根上避免再次漂移。
- *
- * 摊主收银有自己的卡片（StaffCheckout 里也用 .menu-card，但**不带** .menu-card-cover），
- * 所以本组件的重排只写在 .menu-card-cover 下，不会误伤收银台。
- *
- * 2026-09-14 改版：品名/分类从封面上的覆盖条，改成图片下方的正文块。
- * 覆盖条方案会把书名压在封面上（同人本封面顶部往往印着书名），
- * 图片主导的排版下把文字还给图片下方的白底，信息层级更清楚。
- *
- * 2026-09-29：加了「选择模式」（传 onPick）。商品编辑器里配「套装成分」时
- * 直接复用这张卡 —— 摊主挑成分要的正是游客菜单那种「看封面翻」的体验，
- * 而不是一条拼成长字符串的下拉。复用同一份标记，免得又出现
- * 「改版只改了菜单、选择器还停在旧样式」这种漂移。
- */
-
-/**
- * 卡片真正读到的字段。
- *
- * 收窄成子集是为了让「套装成分」的选择器也能复用这张卡 ——
- * 那边只拿得到商品本身，凑不出 MenuItem 里那些跟「本场」绑定的字段
- * （分类名、库存、限购）。MenuItem 结构上是它的超集，所以
- * 游客菜单与菜单预览传 MenuItem 依然合法，一行都不用改。
- */
+/** 目录、预览、排序与套装选择共用商品卡。 */
 export type MenuCardItem = { purchase_limit?: number | null } & Pick<
   MenuItem,
   | 'product_name'
@@ -58,6 +32,8 @@ export function effectiveItemMax(
 
 export default function MenuCard({
   item,
+  limit,
+  thresholdEligible,
   inCartQty = 0,
   onAdd,
   onSetQty,
@@ -66,6 +42,8 @@ export default function MenuCard({
   selected = false
 }: {
   item: MenuCardItem;
+  limit?: CartLimit;
+  thresholdEligible?: boolean;
   /** 已在购物车中的数量；为 0 时显示「加入」按钮 */
   inCartQty?: number;
   /**
@@ -82,7 +60,8 @@ export default function MenuCard({
   const picker = !!onPick;
   const label = stockLabel(item);
   const soldOut = !picker && label === '售罄';
-  const max = effectiveItemMax(item);
+  const max = limit?.max ?? effectiveItemMax(item);
+  const name = item.variant_name === '默认规格' ? item.product_name : `${item.product_name} · ${item.variant_name}`;
 
   // 只在「会影响购买决策」的状态下显示标签。
   // 「有货」是默认状态，标在每张卡上只是噪音，还会压住封面顶部的书名区。
@@ -117,7 +96,7 @@ export default function MenuCard({
         type="button"
         className="menu-card-info"
         onClick={picker ? onPick : onOpenDetail}
-        aria-label={picker ? `选择 ${item.product_name}` : `查看 ${item.product_name} 详情`}
+        aria-label={picker ? `选择 ${name}` : `查看 ${name} 详情`}
         aria-pressed={picker ? selected : undefined}
       >
         <span className="thumb-wrap">
@@ -131,15 +110,12 @@ export default function MenuCard({
         </span>
         <span className="caption">
           <span className="name">{item.product_name}</span>
-          {sub ? <span className="sub">{sub}</span> : null}
+          {(thresholdEligible || sub) && <span className="sub">
+            {thresholdEligible && <strong className="offer-label">参与满减</strong>}{sub}
+          </span>}
         </span>
       </button>
       <div className="menu-card-action">
-        {/* 金额和加购按钮必须待在同一行。
-            原来是 20px 的「¥120.00 CNY」+ 46px 圆钮，横屏 6 列时卡片只有 155px 宽，
-            于是长价格一律换行、按钮掉到第二行 —— 每张卡白白高一截。
-            现在金额降到 16px、币种代码单独画小一档（10px），两个就能并排放下。
-            币种仍然显示：¥ 同时是人民币和日元的符号，单看一个 ¥120.00 分不出是哪种。 */}
         <span className="price">
           {item.list_price_minor !== undefined && item.list_price_minor > item.price_minor ? <div className="menu-promotion"><del className="list-price">{formatAmountOnly(item.list_price_minor, item.currency)}</del><span>{item.promotion_rate !== undefined ? (item.promotion_rate / 1000) + " 折" : "直降 " + formatAmountOnly(item.list_price_minor - item.price_minor, item.currency)}</span></div> : null}
           {formatAmountOnly(item.price_minor, item.currency)}
@@ -155,13 +131,17 @@ export default function MenuCard({
             {selected ? '已选' : '选择'}
           </button>
         ) : soldOut ? null : inCartQty > 0 ? (
-          <QtyStepper value={inCartQty} min={0} max={max} onChange={(v) => onSetQty?.(v)} />
+          <QtyStepper label={name} value={inCartQty} min={0} max={max} onChange={(v) => onSetQty?.(v)} />
+        ) : max === 0 ? (
+          <button type="button" className="small cart-limit" onClick={onOpenDetail}>
+            {limit?.kind === 'purchase' ? '限购说明' : '库存说明'}
+          </button>
         ) : (
           <button
             type="button"
             className="add-btn"
             onClick={() => onAdd?.()}
-            aria-label={`加入购物车：${item.product_name}`}
+            aria-label={`加入购物车：${name}`}
           >
             +
           </button>

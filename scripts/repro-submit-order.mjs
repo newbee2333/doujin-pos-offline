@@ -29,10 +29,10 @@ async function gotoStaff(path) {
 }
 
 await page.goto(BASE, { waitUntil: 'networkidle' });
-await page.waitForFunction(() => /准备本地数据库|Doujin POS/.test(document.body.innerText || ''), {
+await page.waitForFunction(() => /从空白开始|当前环境不能营业|无法打开本机数据/.test(document.body.innerText || ''), {
   timeout: 45000
 });
-const createDb = page.getByRole('button', { name: '建立新的空数据库' });
+const createDb = page.getByRole('button', { name: '从空白开始' });
 if (await createDb.count()) {
   await createDb.click();
   await page.waitForTimeout(700);
@@ -72,7 +72,7 @@ for (const n of names) {
     await page.waitForTimeout(400);
   }
 }
-const payCard = page.locator('div.card').filter({ hasText: '支付方式' }).last();
+const payCard = page.locator('div.card').filter({ hasText: '收款方式' }).last();
 const cashRow = payCard.locator('div.row').filter({ hasText: '现金' }).first();
 const boxes = cashRow.locator('input[type="checkbox"]');
 for (let i = 0; i < (await boxes.count()); i++) await boxes.nth(i).check();

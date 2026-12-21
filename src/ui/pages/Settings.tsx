@@ -11,19 +11,19 @@ import {
 import { checkCapabilities, requestPersistence } from '../../db/storage-guard';
 import { errorMessage, useApp } from '../../store';
 import { ErrorBox, Field, Modal, SetPinFlow, Spinner, useAsync } from '../components';
+import { OfflineSettings } from '../OfflineStatus';
 import { formatBytes } from '../../domain/image';
 import { useTheme, type ThemePreference } from '../../theme';
 import { authorizeAdjustment, requiresAdjustmentPin } from '../../services/promotions';
 
-const THEME_OPTIONS: { value: ThemePreference; label: string; hint: string }[] = [
-  { value: 'system', label: '跟随系统', hint: '随设备自动切换' },
-  { value: 'light', label: '浅色', hint: '始终使用浅色界面' },
-  { value: 'dark', label: '深色', hint: '始终使用夜间界面' }
+const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
+  { value: 'system', label: '跟随系统' },
+  { value: 'light', label: '浅色' },
+  { value: 'dark', label: '深色' }
 ];
 
 export default function SettingsPage() {
   const diagnostics = useApp((s) => s.diagnostics);
-  const limited = useApp((s) => s.limitedMode);
   const showToast = useApp((s) => s.showToast);
   const [mode, setMode] = useState<'none' | 'new'>('none');
   const [error, setError] = useState<string | null>(null);
@@ -66,7 +66,7 @@ export default function SettingsPage() {
     <div className="page narrow">
       {changingSecurity && (
         <Modal
-          title="关闭调价密码确认"
+          title="关闭调价时的密码验证？"
           onClose={
             securityBusy
               ? undefined
@@ -113,7 +113,7 @@ export default function SettingsPage() {
             </>
           }
         >
-          <p>关闭后，已解锁后台的人员可以直接人工调价。请输入后台密码确认。</p>
+          <p>关闭后，调价时无需再输密码。请输入后台密码确认。</p>
           <input
             type="password"
             aria-label="安全设置确认密码"
@@ -140,7 +140,6 @@ export default function SettingsPage() {
               />
               <span>
                 <strong>{option.label}</strong>
-                <span className="tiny muted">{option.hint}</span>
               </span>
             </label>
           ))}
@@ -159,17 +158,16 @@ export default function SettingsPage() {
               <span>
                 <strong>{palette === 'warm' ? '暖纸' : '清爽白'}</strong>
                 <span className="tiny muted">
-                  {palette === 'warm' ? '暖米画纸 · 温润护眼' : '浅画纸白 · 樱桃玫红'}
+                  {palette === 'warm' ? '米色背景，适合偏暖的灯光' : '白色背景，玫红点缀'}
                 </span>
               </span>
             </label>
           ))}
         </div>
-        <p className="tiny muted">浅色配色也用于跟随系统时的日间界面，深色模式保持深靛夜间配色。</p>
-        <p className="small muted">默认跟随系统，游客菜单与后台同步切换。选择只保存在这台设备的浏览器中，不随数据库备份迁移。</p>
+        <p className="small muted">菜单和后台共用配色，只保存在这个浏览器里。</p>
         {storageError ? (
           <p className="notice" role="status">
-            当前浏览器无法保存本次外观选择；当前窗口已生效，重新打开后可能恢复原设置。
+            浏览器无法保存配色，关掉窗口后需要重新选。
           </p>
         ) : null}
       </div>
@@ -177,14 +175,14 @@ export default function SettingsPage() {
       <div className="card">
         <h2>游客菜单</h2>
         <div className="col" style={{ marginBottom: 14 }}>
-          <Field label="摊位 / 社团招牌名（选填，显示在游客菜单顶部；留空则显示当前展会名）">
+          <Field label="菜单顶部的摊位或社团名（留空时显示展会名）">
             <div className="row tight">
               <input
                 type="text"
                 style={{ flex: 1 }}
                 value={boothNameInput}
                 onChange={(e) => setBoothNameInput(e.target.value)}
-                placeholder="例如：猫猫印务局"
+                placeholder="如猫猫印务局"
               />
               <button
                 type="button"
@@ -192,7 +190,7 @@ export default function SettingsPage() {
                 onClick={async () => {
                   try {
                     await setBoothName(boothNameInput);
-                    showToast(boothNameInput.trim() ? '已保存摊位招牌名' : '已清除，将显示当前展会名');
+                    showToast(boothNameInput.trim() ? '已保存菜单名称' : '菜单已改用展会名');
                   } catch (e) {
                     showToast(errorMessage(e));
                   }
@@ -234,7 +232,7 @@ export default function SettingsPage() {
           </label>
         )}
         <p className="small muted">
-          默认开启。关闭后，横屏也使用底部的「查看购物车」入口，点击后进入购物车页。竖屏和手机布局不变。
+          关闭后，横屏也从底部打开购物车。
         </p>
         <ErrorBox message={layoutError ?? layout.error} />
       </div>
@@ -262,13 +260,13 @@ export default function SettingsPage() {
               }
             }}
           />
-          人工调价需要后台密码确认
+          调价时再次输入后台密码
         </label>
         <p className="tiny muted">
-          默认开启。调价与后台共用密码，连续输错 5 次需等待一分钟；调价原因和金额会记入审计。此设置随数据库备份保存。
+          每次调价都会留下记录。连续输错 5 次密码，需等 1 分钟再试。
         </p>
         <p className="small muted">
-          后台密码为 4～8 位数字，用于防止游客误触后台，不能代替设备锁屏密码。请妥善保管。
+          后台密码忘记后无法找回。
         </p>
         {pinSet.loading ? (
           <Spinner label="读取…" />
@@ -278,13 +276,7 @@ export default function SettingsPage() {
               <button onClick={() => setMode('new')}>
                 {pinSet.data ? '修改后台密码' : '设置后台密码'}
               </button>
-              <span className="tiny muted">改完不会把你踢出去，下次进入后台时生效。</span>
             </div>
-            <p className="tiny muted" style={{ margin: 0 }}>
-              忘记后台密码没有自助找回的办法：一旦忘了就进不去后台，只能清空本站数据重来
-              （商品和订单会一起没掉）。所以请先用上面的按钮把它改成一个你记得住的数字，
-              数据保存与恢复操作集中在「备份与恢复」。
-            </p>
           </div>
         ) : (
           <>
@@ -301,7 +293,7 @@ export default function SettingsPage() {
                   setError(null);
                   setMode('none');
                   pinSet.reload();
-                  showToast('后台密码已更新，下次进入后台时生效');
+                  showToast('密码已修改，下次解锁请用新密码');
                 } catch (e) {
                   setError(errorMessage(e));
                 }
@@ -311,25 +303,18 @@ export default function SettingsPage() {
         )}
       </div>
 
+      <OfflineSettings />
       <div className="card">
-        <h2>存储与离线状态</h2>
-        <dl className="kv">
-          <dt>持久化</dt>
-          <dd>
-            {persisted.data?.granted ? (
-              <span className="badge ok">已获批</span>
-            ) : (
-              <span className="badge danger">未获批</span>
-            )}
-          </dd>
-          <dt>已用 / 配额</dt>
-          <dd>
-            {persisted.data?.usageBytes != null ? formatBytes(persisted.data.usageBytes) : '—'} /{' '}
-            {persisted.data?.quotaBytes != null ? formatBytes(persisted.data.quotaBytes) : '—'}
-          </dd>
-          <dt>受限营业</dt>
-          <dd>{limited ? '是' : '否'}</dd>
-        </dl>
+        <h2>本机数据</h2>
+        <p className="small muted">
+          {persisted.loading ? '正在检查保存设置…' : persisted.data?.granted
+            ? '浏览器会长期保存数据。清除网站数据或卸载浏览器前，请先导出备份。'
+            : '设备空间不足时，浏览器可能清理本机数据。请定期到「备份与恢复」导出备份。'}
+        </p>
+        {persisted.data?.usageBytes != null && <p className="small">
+          已用 {formatBytes(persisted.data.usageBytes)}
+          {persisted.data.quotaBytes != null && `，最多可用 ${formatBytes(persisted.data.quotaBytes)}`}
+        </p>}
         <details>
           <summary>查看技术详情</summary>
           <dl className="kv">
@@ -346,23 +331,24 @@ export default function SettingsPage() {
             </div>
           ) : null}
         </details>
-        <p className="tiny muted" style={{ marginBottom: 0 }}>
-          持久化状态由当前浏览器决定。
-        </p>
       </div>
 
       <div className="card">
         <h2>关于</h2>
         <p className="small muted">
-          Doujin POS V1 —— 本地优先、完全离线的同人摊位电子菜单与收银系统。界面为简体中文，币种支持人民币与日元。
+          Doujin POS 是给同人摊位用的电子菜单和收银工具，支持人民币和日元。
         </p>
-        <Field label="备注（记录在设置里，可用于标记设备）">
+        <Field label="设备备注（选填）">
           <input
             value={deviceLabelInput}
             onChange={(e) => setDeviceLabelInput(e.target.value)}
-            placeholder="例如：主营业平板"
+            placeholder="如摊位左侧平板"
             onBlur={async () => {
-              await setSetting('device.label', deviceLabelInput.trim());
+              try {
+                await setSetting('device.label', deviceLabelInput.trim());
+              } catch (err) {
+                showToast(errorMessage(err));
+              }
             }}
           />
         </Field>

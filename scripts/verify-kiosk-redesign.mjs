@@ -17,7 +17,7 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(e.message.slice(0, 120)));
 
 async function ready() {
-  await page.waitForFunction(() => /准备本地数据库|Doujin POS/.test(document.body.innerText || ''), null, {
+  await page.waitForFunction(() => /从空白开始|当前环境不能营业|无法打开本机数据/.test(document.body.innerText || ''), null, {
     polling: 500,
     timeout: 45000
   });
@@ -53,7 +53,7 @@ async function gotoStaff(path) {
 try {
   await page.goto(BASE, { waitUntil: 'domcontentloaded' });
   await ready();
-  const create = page.getByRole('button', { name: '建立新的空数据库' });
+  const create = page.getByRole('button', { name: '从空白开始' });
   if (await create.count()) {
     await create.click();
     await page.waitForTimeout(1500);

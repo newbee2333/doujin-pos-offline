@@ -1,211 +1,135 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  commitImport,
-  getBackupState,
-  getCurrentEventId,
-  stageImport,
-  type ReplacePreview
-} from '../../services/system';
-import { errorMessage, openDatabase, resetDatabaseBinding, useApp } from '../../store';
+import { commitImport, getBackupState, stageImport, type ReplacePreview } from '../../services/system';
+import { applyReplacedDatabase, errorMessage, useApp } from '../../store';
 import SaveDatabase from '../SaveDatabase';
 import { ErrorBox, Spinner, useAsync } from '../components';
 import { formatBytes } from '../../domain/image';
 import { importFileAccept, importFileHint } from '../file-accept';
 
-export default function SetupPage({
-  firstLaunch,
-  onDone,
-  onCancel
-}: {
+export default function SetupPage({ firstLaunch, onDone, onCancel }: {
   firstLaunch?: boolean;
   onDone?: () => void;
   onCancel?: () => void;
 }) {
   const navigate = useNavigate();
-  const showToast = useApp((s) => s.showToast);
-  const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const showToast = useApp(s => s.showToast);
+  const [step, setStep] = useState<'check' | 'restore' | null>(null);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<ReplacePreview | null>(null);
   const [fileName, setFileName] = useState('');
-  /** 只有「从文件恢复」这条路径上有值得保存的库；首次启动是空的，不问。 */
-  const backup = useAsync(() => (firstLaunch ? Promise.resolve(null) : getBackupState()), []);
-  const savedAt = backup.data?.lastConfirmedSavedAt ?? null;
+  const backup = useAsync(() => (firstLaunch ? Promise.resolve(null) : getBackupState()), [firstLaunch]);
+  const busy = !!step || saving;
 
   async function onFile(file: File) {
-    setBusy(true);
+    setStep('check');
     setError(null);
     setPreview(null);
+    setFileName(file.name);
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      setFileName(file.name);
-      setPreview(await stageImport(bytes));
+      setPreview(await stageImport(new Uint8Array(await file.arrayBuffer())));
     } catch (e) {
-      setError(errorMessage(e));
+      setError(errorMessage(e, '无法读取这份备份，请选择 Doujin POS 导出的备份文件。'));
+      if (input.current) input.current.value = '';
     } finally {
-      setBusy(false);
+      setStep(null);
     }
   }
 
   async function doCommit() {
-    setBusy(true);
+    if (!preview || busy) return;
+    setStep('restore');
     setError(null);
     try {
-      const slot = await commitImport();
-      // 整库替换后，旧库的会话状态不再适用：重新绑定并打开新库，
-      // 清掉购物车与当前订单，重读「当前展会」，并锁定后台
-      // ——导入的可能是另一个数据集的库，它的 PIN 与当前解锁状态无关。
-      resetDatabaseBinding();
-      const status = await openDatabase(slot);
-      const st = useApp.getState();
-      st.setDbStatus(status);
-      st.clearCart();
-      st.setCurrentOrder(null);
-      st.setCurrentEvent(await getCurrentEventId());
-      st.lockStaff();
-      st.bumpDataVersion();
-      showToast('数据库已替换');
-      setPreview(null);
-      if (onDone) onDone();
-      else navigate('/', { replace: true });
+      applyReplacedDatabase(await commitImport());
+      showToast('已从备份恢复数据');
+      onDone?.();
+      navigate('/', { replace: true });
     } catch (e) {
-      setError(errorMessage(e));
+      setPreview(null);
+      if (input.current) input.current.value = '';
+      setError(errorMessage(e, '恢复失败，请重新选择备份文件。'));
     } finally {
-      setBusy(false);
+      setStep(null);
     }
   }
 
+  const { candidate, current } = preview ?? {};
   return (
-    <div className="center-page">
+    <div className={firstLaunch ? 'center-page setup-page' : 'page narrow setup-page'}>
       <div className="card">
-        <h2>{firstLaunch ? '准备本地数据库' : '导入数据库'}</h2>
         {firstLaunch ? (
-          <p className="small muted">
-            展会数据全部保存在这台设备的浏览器存储里，不上传服务器。可以先建立空库在电脑上录入商品，
-            也可以选择之前导出的数据库备份文件恢复。
-          </p>
-        ) : null}
+          <>
+            <div className="setup-brand"><span className="brand-mark">D</span>Doujin POS</div>
+            <h1>首次使用</h1>
+            <p className="muted">商品和订单保存在这个浏览器里。换设备或浏览器前，请先导出备份。</p>
+            {!preview && <button className="primary block" disabled={busy} onClick={() => onDone?.()}>从空白开始</button>}
+            <h2>从备份恢复</h2>
+          </>
+        ) : (
+          <>
+            <h1>从备份恢复</h1>
+            <p className="small muted">选好文件后可以先核对内容。确认替换后，本机的所有展会都会被覆盖。</p>
+          </>
+        )}
 
-        <div className="col" style={{ marginTop: 14 }}>
-          <div className="notice info">
-            <strong>整库替换</strong>：导入会用文件完整替换当前数据库，不合并任何本地修改。
-            {firstLaunch
-              ? '这里还是空的，直接选文件即可。'
-              : '旧库文件会留在设备上，但界面上没有入口能打开它——先导出一份备份，再替换。'}
-          </div>
-
+        {location.hostname === 'preview.doujin-pos-offline.pages.dev' && (
+          <p className="notice small">预览页和正式页的数据互不相通。</p>
+        )}
+        <div className="col">
           <label className="field">
-            <span>选择备份文件（.sqlite3 / .db）</span>
-            {/*
-              accept 按平台给：
-              Android 上裸 input 会退化成媒体选择器（只有拍照/相册，没有「文件」入口），
-              必须给通配 accept 才选得到 .sqlite3；iOS 反之，写具体类型会把文件整个置灰。
-              详见 src/ui/file-accept.ts
-            */}
-            <input
-              type="file"
-              accept={importFileAccept(navigator.userAgent)}
-              disabled={busy}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                // 清空 value：否则同一个文件第二次选不会触发 change
-                e.target.value = '';
-                if (f) void onFile(f);
-              }}
-            />
+            <span>选择备份文件</span>
+            <input ref={input} type="file" accept={importFileAccept(navigator.userAgent)} disabled={busy}
+              onChange={e => {
+                const file = e.target.files?.[0];
+                if (file) void onFile(file);
+              }} />
           </label>
-          <p className="tiny muted" style={{ marginTop: -4 }}>
-            {importFileHint(navigator.userAgent)}
-          </p>
-
-          {busy ? <Spinner label="正在校验文件…" /> : null}
+          {!preview && <div className="tiny muted">{importFileHint(navigator.userAgent)}</div>}
+          {step && <Spinner label={step === 'restore' ? '正在恢复数据…' : '正在检查备份文件…'} />}
           <ErrorBox message={error} />
-
-          {preview ? (
-            <div className="card" style={{ background: 'var(--surface-2)' }}>
-              <h3>确认替换</h3>
-              <div className="grid cols-2">
-                <div>
-                  <div className="small muted">当前设备数据</div>
-                  <dl className="kv">
-                    <dt>数据库编号</dt>
-                    <dd className="tiny">{preview.current.datasetId ?? '—'}</dd>
-                    <dt>数据修订号</dt>
-                    <dd>{preview.current.revision}</dd>
-                    <dt>订单数</dt>
-                    <dd>{preview.current.orderCount}（成交 {preview.current.completedOrderCount}）</dd>
-                  </dl>
-                </div>
-                <div>
-                  <div className="small muted">待导入（{fileName}）</div>
-                  <dl className="kv">
-                    <dt>数据库编号</dt>
-                    <dd className="tiny">{preview.candidate.datasetId ?? '—'}</dd>
-                    <dt>数据修订号</dt>
-                    <dd>{preview.candidate.revision}</dd>
-                    <dt>订单数</dt>
-                    <dd>
-                      {preview.candidate.orderCount}（成交 {preview.candidate.completedOrderCount}）
-                    </dd>
-                    <dt>商品数</dt>
-                    <dd>{preview.candidate.productCount}</dd>
-                    <dt>最近成交</dt>
-                    <dd>{preview.candidate.latestCompletedAt ?? '—'}</dd>
-                    <dt>文件大小</dt>
-                    <dd>{formatBytes(preview.candidate.byteSize)}</dd>
-                  </dl>
-                </div>
-              </div>
-              {preview.warnings.map((w) => (
-                <div key={w} className="notice" style={{ marginTop: 8 }}>
-                  {w}
-                </div>
-              ))}
-              {preview.candidate.migratedFrom !== null ? (
-                <div className="notice info" style={{ marginTop: 8 }}>
-                  该备份的文件格式版本为 {preview.candidate.migratedFrom}，已自动升级为当前格式。
-                </div>
-              ) : null}
-
-              {/* 和「新建空数据库」的确认面板对称：这是最后一个能回头的地方，
-                  保存入口就摆在这儿，不用退回上一页去导。 */}
-              {firstLaunch ? null : (
-                <SaveDatabase reloadKey={savedAt} onSaved={() => backup.reload()} />
-              )}
-
-              <div className="row" style={{ marginTop: 12 }}>
-                <button className="danger" onClick={doCommit} disabled={busy}>
-                  确认替换
-                </button>
-                <button onClick={() => setPreview(null)} disabled={busy}>
-                  取消
+          {candidate && current && preview && (
+            <div className="restore-review">
+              <h3>核对备份内容</h3>
+              <div className="small muted">{fileName} · {formatBytes(candidate.byteSize)}</div>
+              {candidate.eventName && <p className="strong">恢复后打开「{candidate.eventName}」</p>}
+              <table className="small">
+                <thead><tr><th scope="col">项目</th>{!firstLaunch && <th scope="col">本机</th>}<th scope="col">备份文件</th></tr></thead>
+                <tbody>
+                  {([
+                    ['展会', 'eventCount'], ['商品', 'productCount'], ['全部订单', 'orderCount'],
+                    ['已完成', 'completedOrderCount'], ['待处理', 'pendingCount']
+                  ] as const).map(([label, key]) => (
+                    <tr key={key}><th scope="row">{label}</th>{!firstLaunch && <td>{current[key]}</td>}<td>{candidate[key]}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+              {candidate.latestCompletedAt && <p className="small">最近成交　{new Date(candidate.latestCompletedAt).toLocaleString('zh-CN')}</p>}
+              {candidate.migratedFrom !== null && <p className="small">已转换旧版备份，原文件未改动。</p>}
+              {!firstLaunch && preview.warnings.map(w => <p key={w} className="notice">{w}</p>)}
+              {!firstLaunch && current.pendingCount > 0 && <p className="notice">
+                本机还有 {current.pendingCount} 笔待处理订单。备份里没有的订单会丢失。
+              </p>}
+              <details className="small muted">
+                <summary>查看文件详情</summary>
+                <dl className="kv">
+                  {!firstLaunch && <><dt>本机编号</dt><dd>{current.datasetId}</dd><dt>本机修订号</dt><dd>{current.revision}</dd></>}
+                  <dt>备份编号</dt><dd>{candidate.datasetId}</dd><dt>备份修订号</dt><dd>{candidate.revision}</dd>
+                </dl>
+              </details>
+              {!firstLaunch && <SaveDatabase state={backup.data} reload={backup.reload} busy={busy} onBusy={setSaving} />}
+              <p className="small">{candidate.hasPin ? '恢复后，请用备份时的后台密码解锁。' : '这份备份没有后台密码。恢复后，进入后台时请设置新密码。'}</p>
+              <div className="row">
+                <button onClick={() => { setPreview(null); if (input.current) input.current.value = ''; }} disabled={busy}>取消</button>
+                <button className={firstLaunch ? 'primary' : 'danger'} onClick={doCommit} disabled={busy}>
+                  {firstLaunch ? '确认恢复' : '确认替换'}
                 </button>
               </div>
             </div>
-          ) : null}
-
-          {!firstLaunch && onCancel ? (
-            <div className="row">
-              <button disabled={busy} onClick={onCancel}>
-                返回备份与恢复
-              </button>
-            </div>
-          ) : null}
-
-          {firstLaunch ? (
-            <div className="row">
-              <button
-                className="primary"
-                disabled={busy}
-                onClick={() => {
-                  if (onDone) onDone();
-                  else navigate('/', { replace: true });
-                }}
-              >
-                建立新的空数据库
-              </button>
-            </div>
-          ) : null}
+          )}
+          {!firstLaunch && onCancel && <button disabled={busy} onClick={onCancel}>返回备份与恢复</button>}
         </div>
       </div>
     </div>

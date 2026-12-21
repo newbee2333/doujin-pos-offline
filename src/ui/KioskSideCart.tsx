@@ -16,7 +16,6 @@ export default function KioskSideCart({ cart, currency, onSetQty, onClear, onChe
   quote?: CartQuote | null;
 }) {
   const count = cart.reduce((sum, item) => sum + item.quantity, 0);
-  const total = quote?.total ?? cart.reduce((sum, item) => sum + item.quantity * item.priceMinor, 0);
   const prevCount = useRef(count);
   const [pop, setPop] = useState(false);
 
@@ -50,8 +49,8 @@ export default function KioskSideCart({ cart, currency, onSetQty, onClear, onChe
             <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
               <path d="m3 9 2 12h14l2-12H3ZM8 9l4-7 4 7M9 13v4m6-4v4" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
-            <strong>购物车还是空的</strong>
-            <p>点击左侧商品的＋，加入购物车</p>
+            <strong>购物车里还没有商品</strong>
+            <p>用商品旁的「＋」加购</p>
           </div>
         ) : cart.map((item, index) => (
           <article className="side-cart-item" key={item.variantId} aria-label={item.productName}>
@@ -68,7 +67,7 @@ export default function KioskSideCart({ cart, currency, onSetQty, onClear, onChe
                 <span>{formatAmountOnly(quote?.lines[index]?.subtotal ?? item.priceMinor * item.quantity, currency)}</span>
                 <small>{currency}</small>
               </span>
-              <QtyStepper value={item.quantity} min={0} max={item.maxAvailable} onChange={qty => onSetQty(item.variantId, qty)} />
+              <QtyStepper label={item.productName} value={item.quantity} min={0} max={item.maxAvailable} onChange={qty => onSetQty(item.variantId, qty)} />
             </div>
           </article>
         ))}
@@ -77,9 +76,9 @@ export default function KioskSideCart({ cart, currency, onSetQty, onClear, onChe
       <footer className="side-cart-footer">
         <ThresholdProgress quote={quote} currency={currency} />
         <PriceSummary quote={quote} currency={currency} compact />
-        <div className="side-cart-total"><span>合计</span><strong>{formatMoney(total, currency)}</strong></div>
-        <p className="tiny muted">{preview ? '预览购物车，不会生成订单' : '提交订单后才会占用库存'}</p>
-        <button className="primary block" disabled={!cart.length || preview} onClick={onCheckout}>{preview ? '去结算（预览）' : '去结算'}</button>
+        <div className="side-cart-total" aria-live="polite"><span>合计</span><strong>{quote ? formatMoney(quote.total, currency) : '暂时无法计价'}</strong></div>
+        <p className="tiny muted">{preview ? '试选不会生成订单' : '下单后为你预留商品'}</p>
+        <button className="primary block" disabled={!cart.length || !quote || preview} onClick={onCheckout}>{preview ? '去结算（预览）' : '去结算'}</button>
       </footer>
     </aside>
   );

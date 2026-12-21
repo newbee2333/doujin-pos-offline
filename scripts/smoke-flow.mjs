@@ -1,5 +1,5 @@
 /**
- * 端到端冒烟：建库 → 建展会 → 建商品 → 配价格库存 → 开场 → 摊主收银 → 核对库存。
+ * 端到端冒烟：建库 → 建展会 → 建商品 → 配价格库存 → 开场 → 顾客下单 → 摊主确认收款 → 核对库存。
  * 用 playwright 驱动系统 Edge，验证浏览器内 SQLite WASM / OPFS 路径与业务链路。
  */
 import { chromium } from 'playwright';
@@ -59,14 +59,8 @@ async function enterPin(page) {
 
 async function boot() {
   await page.goto(BASE, { waitUntil: 'networkidle' });
-  await page.waitForFunction(
-    () => /准备本地数据库|当前环境不能营业|Doujin POS/.test(document.body.innerText || ''),
-    { timeout: 45000 }
-  );
-  if (await page.getByRole('button', { name: '建立新的空数据库' }).count()) {
-    await page.getByRole('button', { name: '建立新的空数据库' }).click();
-    await page.waitForTimeout(600);
-  }
+  await page.getByRole('button', { name: '从空白开始', exact: true }).click({ timeout: 45000 });
+  await page.getByRole('heading', { name: '从一场展会开始' }).waitFor();
   // 首次进后台需要设置 PIN
   await page.goto(`${BASE}staff/events`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(700);
@@ -118,8 +112,8 @@ try {
   await stockInput.blur();
   await page.waitForTimeout(700);
 
-  // 启用现金支付：本场启用 + 模板启用（模板默认不启用）
-  const payCard = page.locator('div.card').filter({ hasText: '支付方式' }).last();
+  // 启用本场现金收款和密码确认
+  const payCard = page.locator('div.card').filter({ hasText: '收款方式' }).last();
   const cashRow = payCard.locator('div.row').filter({ hasText: '现金' }).first();
   const boxes = cashRow.locator('input[type="checkbox"]');
   const n = await boxes.count();
@@ -137,8 +131,8 @@ try {
     await openBtn.click();
     await page.waitForTimeout(900);
   }
-  if ((await page.evaluate(() => document.body.innerText)).includes('进行中')) ok('展会开场');
-  else fail('展会开场', '状态未变为进行中');
+  if ((await page.evaluate(() => document.body.innerText)).includes('营业中')) ok('展会开场');
+  else fail('展会开场', '状态未变为营业中');
 
   // ── 顾客路径：游客菜单 → 购物车 → 结算 → 提交订单 → 订单页正常渲染 → 待付款收款 → 核对库存
   await page.goto(BASE + 'kiosk', { waitUntil: 'networkidle' });
@@ -211,7 +205,7 @@ try {
   if (!homeText.includes('立即导出') && await page.locator('.backup-reminder').count() === 0) ok('首页不显示备份提醒');
   else fail('首页备份提醒', homeText.slice(0, 200));
   await gotoStaff('staff/backup');
-  if (await page.locator('.backup-reminder').count() === 1 && await page.getByRole('button', { name: '导出数据库', exact: true }).count()) ok('备份页集中提醒保存数据库');
+  if (await page.locator('.backup-reminder').count() === 1 && await page.getByRole('button', { name: '导出备份', exact: true }).count()) ok('备份页集中提醒保存数据库');
   else fail('备份页保存提醒', (await page.locator('body').innerText()).slice(0, 300));
 
   // 回到库存页再验证刷新（首页不列商品名）
@@ -252,7 +246,7 @@ try {
       throw new Error('库存表缺少「在场状态」列');
     }
     ok('断网后首次导出 Excel，8 张工作表可读取', download.suggestedFilename());
-    await page.getByText('更多导出：原始 CSV', { exact: true }).click();
+    await page.getByText('按表导出 CSV', { exact: true }).click();
     const csvPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: '导出所选 CSV' }).click();
     const csv = await csvPromise;

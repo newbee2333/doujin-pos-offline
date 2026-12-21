@@ -44,15 +44,8 @@ function newCtx() {
 
 async function boot(page) {
   await page.goto(BASE, { waitUntil: 'networkidle' });
-  await page.waitForFunction(
-    () => /准备本地数据库|当前环境不能营业|Doujin POS/.test(document.body.innerText || ''),
-    { timeout: 45000 }
-  );
-  const create = page.getByRole('button', { name: '建立新的空数据库' });
-  if (await create.count()) {
-    await create.click();
-    await page.waitForTimeout(700);
-  }
+  await page.getByRole('button', { name: '从空白开始', exact: true }).click({ timeout: 45000 });
+  await page.getByRole('heading', { name: '从一场展会开始' }).waitFor();
 }
 
 /**
@@ -100,7 +93,7 @@ try {
   await gotoStaff(pageA, 'staff/backup');
 
   // 先点开恢复面板，才能看到导入用的 file input
-  await pageA.getByRole('button', { name: /选择备份文件恢复/ }).click();
+  await pageA.getByRole('button', { name: /选择备份文件/ }).click();
   await pageA.waitForTimeout(600);
   const inputs = await pageA.evaluate(() =>
     Array.from(document.querySelectorAll('input[type="file"]')).map((i) => ({
@@ -118,7 +111,7 @@ try {
 
   const [download] = await Promise.all([
     pageA.waitForEvent('download', { timeout: 25000 }).catch(() => null),
-    pageA.getByRole('button', { name: /导出数据库/ }).first().click()
+    pageA.getByRole('button', { name: /导出备份/ }).first().click()
   ]);
   if (download) {
     exportedPath = join(tmp, download.suggestedFilename() || 'export.sqlite3');
@@ -134,13 +127,12 @@ try {
     const ctxB = await newCtx();
     const pageB = await ctxB.newPage();
     await pageB.goto(BASE, { waitUntil: 'networkidle' });
-    await pageB.waitForFunction(
-      () => /准备本地数据库|当前环境不能营业|Doujin POS/.test(document.body.innerText || ''),
-      { timeout: 45000 }
-    );
     // 首次启动页上就是导入入口
     await pageB.locator('input[type="file"]').first().setInputFiles(exportedPath);
-    await pageB.waitForTimeout(2600);
+    await pageB.getByRole('button', { name: '确认恢复', exact: true }).click();
+    await pageB.locator('.pin-keys').waitFor();
+    await enterPin(pageB);
+    await pageB.getByText('导入验证展', { exact: true }).first().waitFor();
     const textB = await pageB.evaluate(() => document.body.innerText);
     if (textB.includes('导入验证展')) ok('全新环境导入成功，展会数据已恢复');
     else if (/这不是 Doujin POS|校验未通过|更高版本/.test(textB)) fail('导入被拒绝', textB.slice(0, 200));

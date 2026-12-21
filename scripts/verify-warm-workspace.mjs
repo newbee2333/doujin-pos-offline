@@ -26,7 +26,7 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(base);
-  await page.getByRole('button', { name: '建立新的空数据库', exact: true }).click();
+  await page.getByRole('button', { name: '从空白开始', exact: true }).click();
   await page.getByRole('heading', { name: '从一场展会开始' }).waitFor();
   await page.evaluate(async () => {
     const system = await import('/src/services/system.ts');
@@ -107,7 +107,7 @@ try {
   assert.equal(await page.locator('.home-workspace').innerText().then(t => t.includes('¥')), false, 'home does not expose sales amounts');
   assert.equal(await page.locator('.backup-reminder').count(), 0);
   await until(async () => /6\s*项规格/.test(await page.locator('.workspace-metrics button').filter({ hasText: '菜单商品' }).innerText()), true);
-  assert.match(await page.locator('.workspace-metrics button').filter({ hasText: '库存关注' }).innerText(), /1\s*项规格/);
+  assert.match(await page.locator('.workspace-metrics button').filter({ hasText: '库存提醒' }).innerText(), /1\s*项规格/);
   await page.screenshot({ path: 'test-results/warm-workspace/home-active.png', fullPage: true });
   for (const preference of ['light', 'dark']) {
     await page.evaluate(async preference => {
@@ -121,12 +121,12 @@ try {
     const { useTheme } = await import('/src/theme.ts');
     useTheme.getState().setPreference('system'); useTheme.getState().setLightPalette('warm');
   });
-  for (const [card, heading] of [['已完成订单', '订单'], ['库存关注', '库存与流水']]) {
+  for (const [card, heading] of [['已完成订单', '订单'], ['库存提醒', '库存与流水']]) {
     await page.locator('.workspace-metrics button').filter({ hasText: card }).click();
     await page.getByRole('heading', { name: heading, exact: true }).waitFor();
     await nav('/');
   }
-  await page.getByRole('button', { name: '菜单预览与排序', exact: true }).click();
+  await page.getByRole('button', { name: '菜单预览', exact: true }).click();
   await page.locator('.preview-frame').waitFor();
   await nav('/');
   const secondEventId = await page.evaluate(async () => (await import('/src/services/events.ts')).createEvent({ name: '下一场准备', currency: 'JPY' }));
@@ -167,9 +167,9 @@ try {
   await page.locator('.backup-reminder').waitFor();
   const before = await page.evaluate(async () => (await import('/src/services/system.ts')).getBackupState());
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: '导出数据库', exact: true }).click();
+  await page.getByRole('button', { name: '导出备份', exact: true }).click();
   await download;
-  await page.locator('.backup-reminder').filter({ hasText: '已生成导出，请在「文件」中核对后点击「我确认已保存」。' }).waitFor();
+  await page.locator('.backup-reminder').filter({ hasText: /待确认保存/ }).waitFor();
   const after = await page.evaluate(async () => (await import('/src/services/system.ts')).getBackupState());
   assert.ok(after.lastExportAt);
   assert.equal(after.lastConfirmedSavedAt, before.lastConfirmedSavedAt, 'export never auto-confirms save');
@@ -199,7 +199,7 @@ try {
   }
   await mobileNav('/staff/products');
   await page.locator('tr').filter({ hasText: '春日来信' }).getByRole('button', { name: '编辑', exact: true }).click();
-  await page.locator('.editor-section-nav').getByRole('button', { name: '规格 / SKU', exact: true }).click();
+  await page.locator('.editor-section-nav').getByRole('button', { name: '规格与编号', exact: true }).click();
   const actions = await page.locator('.modal-actions').boundingBox();
   assert.ok(actions.y >= 0 && actions.y + actions.height <= 844, 'editor save actions stay visible');
   await page.screenshot({ path: 'test-results/warm-workspace/mobile-editor.png' });

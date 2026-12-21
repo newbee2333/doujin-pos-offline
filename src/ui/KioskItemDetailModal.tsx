@@ -1,4 +1,6 @@
 import { useMemo } from 'react';
+import { createPortal } from 'react-dom';
+import type { CartLimit } from '../domain/cart';
 import { formatAmountOnly, formatMoney } from '../domain/money';
 import type { MenuItem } from '../domain/types';
 import { getBundleComponents, listProducts } from '../services/catalog';
@@ -11,6 +13,7 @@ import { effectiveItemMax } from './MenuCard';
  */
 export default function KioskItemDetailModal({
   item,
+  limit,
   qty,
   inCartQty = 0,
   onQtyChange,
@@ -19,6 +22,7 @@ export default function KioskItemDetailModal({
   preview = false
 }: {
   item: MenuItem;
+  limit?: CartLimit;
   qty: number;
   inCartQty?: number;
   onQtyChange: (v: number) => void;
@@ -65,7 +69,7 @@ export default function KioskItemDetailModal({
   }, [isBundle, bundleComps.data, allProducts.data]);
 
   const hasPromo = item.list_price_minor !== undefined && item.list_price_minor > item.price_minor;
-  const max = effectiveItemMax(item);
+  const max = limit?.max ?? effectiveItemMax(item);
   const cannotAdd = qty <= 0 || (max !== null && (max <= 0 || qty > max));
   const actionLabel =
     inCartQty > 0
@@ -76,7 +80,7 @@ export default function KioskItemDetailModal({
         ? '加入预览购物车'
         : '加入购物车';
 
-  return (
+  return createPortal(
     <Modal
       title={item.product_name}
       onClose={onClose}
@@ -110,15 +114,15 @@ export default function KioskItemDetailModal({
 
         <div className="small muted">
           {item.category_name ? `${item.category_name} · ` : ''}
-          {item.variant_name}
-          {item.sku ? ` · SKU ${item.sku}` : ''}
+          {item.variant_name === '默认规格' ? item.product_name : item.variant_name}
+          {item.sku ? ` · 编号 ${item.sku}` : ''}
         </div>
 
         {isBundle ? (
           <div className="bundle-contents">
-            <div className="bundle-contents-head">套装包含内容</div>
+            <div className="bundle-contents-head">套装内容</div>
             {bundleComps.loading || allProducts.loading ? (
-              <Spinner label="读取套装成分…" />
+              <Spinner label="正在读取套装内容…" />
             ) : resolvedComponents.length ? (
               <div className="bundle-contents-list">
                 {resolvedComponents.map((c) => (
@@ -140,7 +144,7 @@ export default function KioskItemDetailModal({
                 ))}
               </div>
             ) : (
-              <div className="tiny muted">暂无成分说明</div>
+              <div className="tiny muted">暂时无法显示套装内容，请询问摊主。</div>
             )}
           </div>
         ) : null}
@@ -160,13 +164,18 @@ export default function KioskItemDetailModal({
             <Money minor={item.price_minor} currency={item.currency} big />
           </div>
           <span className="spacer" />
-          <QtyStepper value={qty} min={1} max={max} onChange={onQtyChange} />
+          {max !== 0 && <QtyStepper label={item.product_name} value={qty} min={1} max={max} onChange={onQtyChange} />}
         </div>
 
-        {item.purchase_limit ? (
+        {max === 0 && item.available_stock === 0 ? (
+          <div className="notice">已售罄</div>
+        ) : limit?.reason && (max === 0 || max === qty || isBundle && limit.kind === 'purchase') ? (
+          <div className="notice">{limit.reason}</div>
+        ) : item.purchase_limit ? (
           <div className="small muted">每单限购 {item.purchase_limit} 件</div>
         ) : null}
       </div>
-    </Modal>
+    </Modal>,
+    document.body
   );
 }

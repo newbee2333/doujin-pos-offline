@@ -1,10 +1,5 @@
 import type { Category } from '../domain/types';
 
-/**
- * 游客菜单与菜单预览共享的单行紧凑刊头。
- * 保持同一组件实现，彻底避免两处布局漂移；
- * 预览态下始终保留「商品目录（预览）」文本以区分真实菜单并满足自动化验收。
- */
 export default function KioskCatalogHeader({
   boothName,
   eventName,
@@ -39,13 +34,11 @@ export default function KioskCatalogHeader({
   const booth = boothNumber?.trim() || '';
 
   const baseTitle = custom || ev || '商品目录';
-  const titleText = preview ? (custom || ev ? `${baseTitle}` : '商品目录（预览）') : baseTitle;
-  const subParts: string[] = [];
-  if (preview && titleText !== '商品目录（预览）') subParts.push('商品目录（预览）');
-  else if (!preview && custom && ev) subParts.push(ev);
-  subParts.push(`共 ${itemCount} 件商品`);
+  const titleText = baseTitle;
+  const subParts = [`${itemCount} 款商品`];
+  if (custom && ev && custom !== ev) subParts.push(ev);
 
-  const stampText = booth || baseTitle.slice(0, 1) || 'D';
+  const stampText = booth || Array.from(baseTitle)[0];
 
   return (
     <div className="kiosk-hero">
@@ -56,11 +49,11 @@ export default function KioskCatalogHeader({
           </span>
           <div className="kiosk-hero-titles">
             {preview ? (
-              <div className="kiosk-hero-title">{titleText}</div>
+              <div className="kiosk-hero-title" title={titleText}>{titleText}</div>
             ) : (
-              <h1 className="kiosk-hero-title">{titleText}</h1>
+              <h1 className="kiosk-hero-title" title={titleText}>{titleText}</h1>
             )}
-            <div className="kiosk-hero-sub">{subParts.join(' · ')}</div>
+            <div className="kiosk-hero-sub" title={subParts.join(' · ')}>{subParts.join(' · ')}</div>
           </div>
         </div>
 

@@ -27,8 +27,8 @@ async function goto(path) {
 
 // 造一点数据，否则报表/订单页是空态，看不出换皮
 await page.goto(BASE, { waitUntil: 'domcontentloaded' });
-await page.waitForFunction(() => /准备本地数据库|Doujin POS/.test(document.body.innerText || ''), null, { polling: 500, timeout: 45000 });
-const create = page.getByRole('button', { name: '建立新的空数据库' });
+await page.waitForFunction(() => /从空白开始|当前环境不能营业|无法打开本机数据/.test(document.body.innerText || ''), null, { polling: 500, timeout: 45000 });
+const create = page.getByRole('button', { name: '从空白开始' });
 if (await create.count()) {
   await create.click();
   await page.waitForTimeout(1500);

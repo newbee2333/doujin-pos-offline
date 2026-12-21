@@ -63,14 +63,14 @@ const EDITOR_LABELS = [
   '标签（逗号分隔）',
   '默认价格',
   '币种',
-  '说明（纯文本展示）'
+  '商品介绍'
 ];
 
 // ─────────────────────────────────────────── 准备：库 / 展会 / 一个商品
 await page.goto(BASE, { waitUntil: 'networkidle' });
 await page.waitForTimeout(2500);
-if (await page.getByRole('button', { name: '建立新的空数据库' }).count()) {
-  await page.getByRole('button', { name: '建立新的空数据库' }).click();
+if (await page.getByRole('button', { name: '从空白开始' }).count()) {
+  await page.getByRole('button', { name: '从空白开始' }).click();
   await page.waitForTimeout(1200);
 }
 await gotoStaff('staff/events');
@@ -104,7 +104,7 @@ await shot('ui4-1-create');
 // 真的建一个，顺便验证封面/说明这些字段能落盘
 await page.locator('.modal input').first().fill('《夜行车》上卷');
 await page.locator('.modal textarea').first().fill('这是一条说明，测试用。');
-await page.locator('.modal input[placeholder="SKU（全库唯一，可留空）"]').fill('YXC-01');
+await page.locator('.modal input[placeholder="商品编号（选填）"]').fill('YXC-01');
 await page.locator('.modal').getByRole('button', { name: '创建' }).click();
 await page.waitForTimeout(1500);
 const createdText = await page.evaluate(() => document.body.innerText);
@@ -122,7 +122,7 @@ check(
 );
 check(
   '编辑商品：SKU 带出了刚填的值',
-  (await page.locator('.modal input[placeholder="SKU（全库唯一，可留空）"]').inputValue()) === 'YXC-01'
+  (await page.locator('.modal input[placeholder="商品编号（选填）"]').inputValue()) === 'YXC-01'
 );
 check('编辑商品：没有「添加规格」按钮', (await page.getByRole('button', { name: '添加规格' }).count()) === 0);
 await shot('ui4-2-edit');

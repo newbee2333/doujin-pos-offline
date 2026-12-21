@@ -46,7 +46,10 @@ export function importFileAccept(userAgent: string): string | undefined {
 /** 选不中文件时的排查提示，各平台指向各自的文件管理器。 */
 export function importFileHint(userAgent: string): string {
   if (/Android/i.test(userAgent)) {
-    return '如果列表里选不中，先用「文件管理」把备份文件下载到本机，再从这台设备里选。';
+    return '选不了文件时，请先用「文件管理」把备份下载到本机。';
   }
-  return '如果列表里选不中，检查「文件」App 里文件有没有下载到本机（iCloud 未下载的条目也会是灰色）。';
+  if (/iPhone|iPad|iPod|Macintosh/i.test(userAgent)) {
+    return '文件显示为灰色时，请先在「文件」里把备份下载到本机。';
+  }
+  return '请选择从 Doujin POS 导出的 .sqlite3 或 .db 文件。';
 }

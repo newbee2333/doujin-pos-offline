@@ -13,7 +13,7 @@ try {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(base);
-    await page.getByRole('button', { name: '建立新的空数据库', exact: true }).click();
+    await page.getByRole('button', { name: '从空白开始', exact: true }).click();
     await page.locator('.sidebar').waitFor();
     const fixture = await page.evaluate(async () => {
       const catalog = await import('/src/services/catalog.ts');
@@ -45,7 +45,7 @@ try {
     });
     await page.locator('.sidebar a[href="/staff/products"]').click();
     const picker = () => page.locator('.bundle-picker-modal');
-    const member = name => picker().getByRole('region', { name: '已选成分' }).getByRole('article', { name, exact: true });
+    const member = name => picker().getByRole('region', { name: '已选单品' }).getByRole('article', { name, exact: true });
     const readComponents = () => page.evaluate(async id => (await import('/src/services/catalog.ts')).getBundleComponents(id), fixture.bundle.variantId);
     const original = await readComponents();
     const editBundle = () => page.locator('tr').filter({ hasText: '春日全套' }).getByRole('button', { name: '编辑', exact: true }).click();
@@ -73,16 +73,16 @@ try {
     await choose();
     await picker().waitFor();
     await page.keyboard.press('Tab');
-    assert.equal(await picker().getByRole('searchbox', { name: '搜索套装成分' }).evaluate(el => el === document.activeElement), true);
+    assert.equal(await picker().getByRole('searchbox', { name: '搜索套装商品' }).evaluate(el => el === document.activeElement), true);
     await page.keyboard.press('Shift+Tab');
     assert.equal(await picker().getByRole('button', { name: /确认选择/ }).evaluate(el => el === document.activeElement), true, 'keyboard focus stays in the picker');
-    assert.equal(await picker().getByRole('region', { name: '已选成分' }).locator('.bundle-member').count(), 2);
+    assert.equal(await picker().getByRole('region', { name: '已选单品' }).locator('.bundle-member').count(), 2);
     assert.equal(await picker().getByRole('checkbox', { name: /选择 春日全套/ }).count(), 0, 'bundles are excluded');
     assert.equal(await picker().getByRole('checkbox', { name: /选择 非库存宣传品|选择 赠品贴纸/ }).count(), 0);
     assert.equal(await picker().getByRole('checkbox', { name: /选择 展会商品 26/ }).count(), 0, 'unselected archived items are hidden by default');
     assert.equal(await picker().getByRole('checkbox', { name: /选择 展会商品 27/ }).isChecked(), true, 'existing archived component remains selected');
 
-    const search = picker().getByRole('searchbox', { name: '搜索套装成分' });
+    const search = picker().getByRole('searchbox', { name: '搜索套装商品' });
     await search.fill('book down');
     assert.equal(await picker().locator('.bundle-candidate').count(), 1);
     await picker().getByRole('checkbox', { name: /选择 春日来信 下册/ }).check();
@@ -91,9 +91,9 @@ try {
     await member('春日来信 下册').getByRole('spinbutton').fill('3');
     await search.fill('月光幻想');
     assert.equal(await picker().locator('.bundle-candidate').count(), 1, 'fandom is searchable');
-    assert.equal(await picker().getByRole('region', { name: '已选成分' }).locator('.bundle-member').count(), 3, 'search preserves the draft');
+    assert.equal(await picker().getByRole('region', { name: '已选单品' }).locator('.bundle-member').count(), 3, 'search preserves the draft');
     await search.fill('');
-    await picker().getByRole('combobox', { name: '成分分类' }).selectOption(fixture.category);
+    await picker().getByRole('combobox', { name: '单品分类' }).selectOption(fixture.category);
     assert.equal(await picker().getByRole('checkbox', { name: /选择 春日来信 下册/ }).count(), 0);
     assert.equal(await member('春日来信 下册').getByRole('spinbutton').inputValue(), '3', 'category switch retains quantities');
     await picker().getByRole('button', { name: '取消', exact: true }).click();
@@ -139,7 +139,7 @@ try {
     await summary.getByRole('article', { name: '春日来信 下册', exact: true }).getByRole('spinbutton').fill('0.5');
     await page.getByLabel('名称', { exact: true }).fill('不应写入的改名');
     await page.getByRole('button', { name: '保存', exact: true }).click();
-    await page.getByText('每项成分的用量必须为正整数', { exact: true }).waitFor();
+    await page.getByText('每款商品至少放 1 件，请填整数', { exact: true }).waitFor();
     assert.equal(await page.evaluate(async id => (await (await import('/src/services/catalog.ts')).getProduct(id)).name, fixture.bundle.productId), '春日全套');
     await page.getByLabel('名称', { exact: true }).fill('春日全套');
     await summary.getByRole('article', { name: '春日来信 下册', exact: true }).getByRole('spinbutton').fill('3');
@@ -180,7 +180,7 @@ try {
     await page.getByLabel('默认价格', { exact: true }).fill('50');
     await page.locator('.modal label.field').filter({ hasText: /^库存类型/ }).locator('select').selectOption('bundle');
     await choose();
-    assert.equal(await picker().getByRole('region', { name: '已选成分' }).locator('.bundle-member').count(), 0);
+    assert.equal(await picker().getByRole('region', { name: '已选单品' }).locator('.bundle-member').count(), 0);
     await picker().getByRole('checkbox', { name: /选择 春日来信 上册/ }).check();
     await picker().getByRole('checkbox', { name: /选择 月光徽章/ }).check();
     await member('月光徽章').getByRole('spinbutton').fill('2');

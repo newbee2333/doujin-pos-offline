@@ -9,7 +9,7 @@ const errors = [];
 page.on('pageerror', e => errors.push(e.message));
 try {
   await page.goto(process.env.SMOKE_BASE ?? 'http://127.0.0.1:5201/', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: '建立新的空数据库', exact: true }).click();
+  await page.getByRole('button', { name: '从空白开始', exact: true }).click();
   await page.locator('.sidebar').waitFor();
   const id = await page.evaluate(async () => {
     const { createEvent } = await import('/src/services/events.ts');
@@ -57,7 +57,7 @@ try {
     await page.getByRole('button', { name: '重新打开', exact: true }).tap();
     await page.getByLabel('重新打开原因').fill('继续营业');
     await confirm.tap();
-    await modal.getByText(/已有进行中的展会/).waitFor();
+    await modal.getByText(/还在营业，请先收摊/).waitFor();
     assert.equal(await page.getByLabel('重新打开原因').inputValue(), '继续营业');
     assert.equal(await page.evaluate(async id => (await (await import('/src/db/client.ts')).db.read('SELECT status FROM events WHERE id=?', [id]))[0].status, other), 'closed');
     await modal.getByRole('button', { name: '取消', exact: true }).tap();

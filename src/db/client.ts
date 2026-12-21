@@ -107,8 +107,12 @@ class DbClient implements SqlExecutor {
     return this.call<ImportSummary>('newStage');
   }
 
-  importCommit(): Promise<{ slot: Slot; status: DbStatus }> {
-    return this.call<{ slot: Slot; status: DbStatus }>('importCommit');
+  async importCommit(): Promise<{ slot: Slot; status: DbStatus }> {
+    const result = await this.call<{ slot: Slot; status: DbStatus }>('importCommit');
+    // Worker 已切换文件，同时更新缓存。失败回退时 init(原文件) 才会真的重新打开。
+    this.initSlot = result.slot;
+    this.initPromise = Promise.resolve(result.status);
+    return result;
   }
 
   reset() {
