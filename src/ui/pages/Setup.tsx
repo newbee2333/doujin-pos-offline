@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { commitImport, getBackupState, stageImport, type ReplacePreview } from '../../services/system';
 import { applyReplacedDatabase, errorMessage, useApp } from '../../store';
@@ -7,34 +7,67 @@ import { ErrorBox, Spinner, useAsync } from '../components';
 import { formatBytes } from '../../domain/image';
 import { importFileAccept, importFileHint } from '../file-accept';
 
-export default function SetupPage({ firstLaunch, onDone, onCancel }: {
+export function BackupPicker({ onFile, disabled, replace }: {
+  onFile: (file: File) => void;
+  disabled: boolean;
+  replace?: boolean;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button type="button" disabled={disabled} onClick={() => input.current?.click()}>
+        {replace ? '换一份备份' : '选择备份文件'}
+      </button>
+      <input ref={input} type="file" hidden accept={importFileAccept(navigator.userAgent)} disabled={disabled}
+        onChange={e => {
+          const file = e.currentTarget.files?.[0];
+          e.currentTarget.value = '';
+          if (file) onFile(file);
+        }} />
+    </>
+  );
+}
+
+export default function SetupPage({ firstLaunch, onDone, onCancel, initialFile }: {
+  initialFile?: File;
   firstLaunch?: boolean;
   onDone?: () => void;
   onCancel?: () => void;
 }) {
   const navigate = useNavigate();
-  const input = useRef<HTMLInputElement>(null);
   const showToast = useApp(s => s.showToast);
-  const [step, setStep] = useState<'check' | 'restore' | null>(null);
+  const [step, setStep] = useState<'check' | 'restore' | null>(initialFile ? 'check' : null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<ReplacePreview | null>(null);
   const [fileName, setFileName] = useState('');
+  const read = useRef<AbortController | null>(null);
   const backup = useAsync(() => (firstLaunch ? Promise.resolve(null) : getBackupState()), [firstLaunch]);
   const busy = !!step || saving;
 
+  useEffect(() => {
+    if (initialFile) void onFile(initialFile);
+    return () => read.current?.abort();
+  }, [initialFile]);
+
   async function onFile(file: File) {
+    read.current?.abort();
+    const controller = new AbortController();
+    read.current = controller;
+    const { signal } = controller;
     setStep('check');
     setError(null);
     setPreview(null);
     setFileName(file.name);
     try {
-      setPreview(await stageImport(new Uint8Array(await file.arrayBuffer())));
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (signal.aborted) return;
+      const result = await stageImport(bytes, signal);
+      if (!signal.aborted) setPreview(result);
     } catch (e) {
-      setError(errorMessage(e, '无法读取这份备份，请选择 Doujin POS 导出的备份文件。'));
-      if (input.current) input.current.value = '';
+      if (!signal.aborted) setError(errorMessage(e, '无法读取这份备份，请选择 Doujin POS 导出的备份文件。'));
     } finally {
-      setStep(null);
+      if (!signal.aborted) setStep(null);
     }
   }
 
@@ -43,13 +76,12 @@ export default function SetupPage({ firstLaunch, onDone, onCancel }: {
     setStep('restore');
     setError(null);
     try {
-      applyReplacedDatabase(await commitImport());
+      applyReplacedDatabase(await commitImport(preview.candidate.stageId));
       showToast('已从备份恢复数据');
       onDone?.();
       navigate('/', { replace: true });
     } catch (e) {
       setPreview(null);
-      if (input.current) input.current.value = '';
       setError(errorMessage(e, '恢复失败，请重新选择备份文件。'));
     } finally {
       setStep(null);
@@ -71,22 +103,15 @@ export default function SetupPage({ firstLaunch, onDone, onCancel }: {
         ) : (
           <>
             <h1>从备份恢复</h1>
-            <p className="small muted">选好文件后可以先核对内容。确认替换后，本机的所有展会都会被覆盖。</p>
+            <p className="small muted">确认替换后，备份会覆盖本机的所有展会。</p>
           </>
         )}
 
-        {location.hostname === 'preview.doujin-pos-offline.pages.dev' && (
-          <p className="notice small">预览页和正式页的数据互不相通。</p>
+        {location.hostname.endsWith('.doujin-pos-offline.pages.dev') && (
+          <p className="notice small">预览页和正式页分别保存数据，不会自动同步。</p>
         )}
         <div className="col">
-          <label className="field">
-            <span>选择备份文件</span>
-            <input ref={input} type="file" accept={importFileAccept(navigator.userAgent)} disabled={busy}
-              onChange={e => {
-                const file = e.target.files?.[0];
-                if (file) void onFile(file);
-              }} />
-          </label>
+          <BackupPicker onFile={onFile} disabled={busy} replace={!!preview} />
           {!preview && <div className="tiny muted">{importFileHint(navigator.userAgent)}</div>}
           {step && <Spinner label={step === 'restore' ? '正在恢复数据…' : '正在检查备份文件…'} />}
           <ErrorBox message={error} />
@@ -122,14 +147,14 @@ export default function SetupPage({ firstLaunch, onDone, onCancel }: {
               {!firstLaunch && <SaveDatabase state={backup.data} reload={backup.reload} busy={busy} onBusy={setSaving} />}
               <p className="small">{candidate.hasPin ? '恢复后，请用备份时的后台密码解锁。' : '这份备份没有后台密码。恢复后，进入后台时请设置新密码。'}</p>
               <div className="row">
-                <button onClick={() => { setPreview(null); if (input.current) input.current.value = ''; }} disabled={busy}>取消</button>
+                <button onClick={() => onCancel ? onCancel() : setPreview(null)} disabled={busy}>取消</button>
                 <button className={firstLaunch ? 'primary' : 'danger'} onClick={doCommit} disabled={busy}>
                   {firstLaunch ? '确认恢复' : '确认替换'}
                 </button>
               </div>
             </div>
           )}
-          {!firstLaunch && onCancel && <button disabled={busy} onClick={onCancel}>返回备份与恢复</button>}
+          {!preview && onCancel && <button disabled={busy} onClick={onCancel}>返回备份与恢复</button>}
         </div>
       </div>
     </div>

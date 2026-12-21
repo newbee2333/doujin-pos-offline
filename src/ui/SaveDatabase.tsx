@@ -26,7 +26,7 @@ export default function SaveDatabase({ eventName, label = '备份本机数据', 
       const filename = suggestFileName(eventName);
       const { bytes, mode } = await exportDatabase(filename);
       setFile({ name: filename, bytes });
-      showToast(mode === 'picker' ? '已写入所选文件' : '已开始下载备份');
+      showToast(mode === 'picker' ? '备份已保存到所选位置' : '已开始下载备份');
       reload();
     } catch (e) {
       setError(errorMessage(e));
@@ -57,7 +57,7 @@ export default function SaveDatabase({ eventName, label = '备份本机数据', 
         {label}
       </button>
       {awaiting && (
-        <div className="save-confirm">
+        <div className="save-confirm" role="status">
           <p className="small">
             请在「文件」或下载记录里确认能找到这份备份。
           </p>

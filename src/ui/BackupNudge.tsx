@@ -15,9 +15,10 @@ export default function BackupNudge({ state }: { state: BackupState | null }) {
   if (!state) return null;
   const confirmed = state.lastConfirmedSavedAt ? Date.parse(state.lastConfirmedSavedAt) : 0;
   const exported = state.lastExportAt ? Date.parse(state.lastExportAt) : 0;
+  // 下载后由文件名下方的「我确认已保存」引导，避免同一件事提示两次。
+  if (exported > confirmed) return null;
   let text = '';
-  if (exported > confirmed) text = '请确认最新的备份文件已保存。';
-  else if (!confirmed) text = '还没有备份，建议开场前先导出一份。';
+  if (!confirmed) text = '还没有备份，建议开场前先导出一份。';
   else if (now - confirmed >= 24 * 60 * 60 * 1000) text = '上次确认保存已超过一天，建议重新备份。';
   else if (now - confirmed >= 2 * 60 * 60 * 1000) text = '上次确认保存已超过两小时，可以再备份一次。';
   if (!text) return null;

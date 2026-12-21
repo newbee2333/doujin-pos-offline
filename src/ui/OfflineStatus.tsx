@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { checkUpdate, updateAndReload, useOffline } from '../pwa';
+import { checkUpdate, retryOffline, updateAndReload, useOffline } from '../pwa';
 import { useApp } from '../store';
 import { ConfirmDialog } from './components';
 
@@ -37,22 +37,25 @@ export function OfflineSettings() {
       </div>
       <p className="small muted">
         {status === 'ready' ? '出摊前，请断网后用同一浏览器再打开一次，确认菜单能用。'
-          : status === 'preparing' ? '首次打开请保持联网。'
-          : '暂时无法确认能否离线打开。请联网重新打开，并允许浏览器保存网站数据。'}
+          : !('serviceWorker' in navigator) ? '这个浏览器不支持离线打开。换浏览器前，请先导出备份。'
+          : status === 'preparing' ? '下载完成前请保持联网。'
+          : '请联网补齐文件，再试试断网打开。'}
       </p>
       {updateAvailable ? <>
         <p className="small">新版本已下载。建议在收摊后更新。</p>
         <button onClick={() => setConfirming(true)} disabled={checking}>更新并重新打开</button>
-      </> : (
+      </> : status === 'unavailable' && 'serviceWorker' in navigator ? (
+        <button onClick={retryOffline} disabled={!online || checking}>重新下载离线文件</button>
+      ) : status === 'ready' ? (
         <div className="row">
           <button onClick={checkUpdate} disabled={!online || checking}>{checking && <span className="spinner" />}检查更新</button>
           {!online && <span className="small muted">联网后可以检查更新</span>}
         </div>
-      )}
+      ) : null}
       {notice && <p className="small" role="status">{notice}</p>}
       {confirming && <ConfirmDialog
         title="现在更新？"
-        message={cart.length ? '更新会清空还没提交的购物车。已提交的订单会保留。' : '更新后需要重新输入后台密码。已提交的订单会保留。'}
+        message={cart.length ? '更新会清空还没提交的购物车。已提交的订单会保留。' : '页面会重新打开，已提交的订单会保留。'}
         confirmText="现在更新"
         onConfirm={() => { setConfirming(false); void updateAndReload(); }}
         onCancel={() => setConfirming(false)}

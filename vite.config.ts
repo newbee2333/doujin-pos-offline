@@ -130,8 +130,13 @@ export default defineConfig({
   plugins: [
     userManualPlugin(),
     {
-      name: 'pages-isolation-headers',
+      name: 'offline-release',
       apply: 'build',
+      // 页面与离线检查共用构建后的文件名，包括单独打包的报表和数据库文件。
+      transformIndexHtml(_html, { bundle }) {
+        const files = Object.keys(bundle ?? {}).filter(name => /^assets\/.*\.(js|css|wasm)$/.test(name));
+        return [{ tag: 'meta', attrs: { name: 'offline-assets', content: files.map(name => '/' + name).join(' ') } }];
+      },
       generateBundle() {
         this.emitFile({ type: 'asset', fileName: '_headers', source: fs.readFileSync('deploy/_headers.netlify') });
       }

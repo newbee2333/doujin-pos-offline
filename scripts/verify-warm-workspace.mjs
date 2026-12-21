@@ -169,12 +169,14 @@ try {
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: '导出备份', exact: true }).click();
   await download;
-  await page.locator('.backup-reminder').filter({ hasText: /待确认保存/ }).waitFor();
+  await page.getByRole('button', { name: '我确认已保存', exact: true }).waitFor();
   const after = await page.evaluate(async () => (await import('/src/services/system.ts')).getBackupState());
   assert.ok(after.lastExportAt);
   assert.equal(after.lastConfirmedSavedAt, before.lastConfirmedSavedAt, 'export never auto-confirms save');
   await page.getByRole('button', { name: '我确认已保存', exact: true }).click();
-  await until(() => page.locator('.backup-reminder').count(), 0);
+  await page.getByRole('button', { name: '我确认已保存', exact: true }).waitFor({ state: 'hidden' });
+  const confirmed = await page.evaluate(async () => (await import('/src/services/system.ts')).getBackupState());
+  assert.ok(confirmed.lastConfirmedSavedAt && confirmed.lastConfirmedSavedAt >= after.lastExportAt, 'save acknowledged after download');
   await page.screenshot({ path: 'test-results/warm-workspace/backup.png', fullPage: true });
 
   await nav('/staff/products');

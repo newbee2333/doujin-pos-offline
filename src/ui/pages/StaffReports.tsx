@@ -200,7 +200,7 @@ export default function StaffReportsPage() {
               </dd>
             </div>
             <div>
-              <dt>已撤销的误收金额</dt>
+              <dt>已撤销金额</dt>
               <dd>{formatMoney(dash.data.correctionMinor, currency)}</dd>
             </div>
           </dl>
@@ -219,7 +219,7 @@ export default function StaffReportsPage() {
                     <th>商品</th>
                     <th className="num">数量</th>
                     <th className="num">金额</th>
-                    <th className="num">含退款单</th>
+                    <th className="num">退款单数</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -319,8 +319,8 @@ export default function StaffReportsPage() {
                   <thead>
                     <tr>
                       <th>结算时间</th>
-                      <th className="num">理论</th>
-                      <th className="num">实际</th>
+                      <th className="num">账面现金</th>
+                      <th className="num">实盘现金</th>
                       <th className="num">差额</th>
                       <th>状态</th>
                     </tr>

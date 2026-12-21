@@ -588,7 +588,7 @@ export async function staffDirectSale(input: StaffSaleInput): Promise<{ orderId:
   let cashTendered: number | null = null;
   if (plan.totalMinor > 0 && method!.type === 'cash') {
     const tendered = input.tenderedMinor ?? null;
-    if (tendered === null || !Number.isSafeInteger(tendered)) throw new DomainError('现金收款请填写有效实收金额');
+    if (tendered === null || !Number.isSafeInteger(tendered)) throw new DomainError('请按顾客给的现金填写实收金额');
     if (tendered < plan.totalMinor) throw new DomainError('实收不足，请核对金额');
     cashTendered = tendered;
   }
@@ -642,7 +642,7 @@ export async function confirmPayment(input: ConfirmInput): Promise<void> {
     if (!method) throw new DomainError('收款方式不存在');
     if (method.type === 'cash') {
       const tendered = input.tenderedMinor ?? null;
-      if (tendered === null || !Number.isSafeInteger(tendered)) throw new DomainError('现金收款请填写有效实收金额');
+      if (tendered === null || !Number.isSafeInteger(tendered)) throw new DomainError('请按顾客给的现金填写实收金额');
       if (tendered < order.total_minor) throw new DomainError('实收不足，请核对金额');
       cashTendered = tendered;
     }

@@ -11,8 +11,8 @@ const confirm = button('我确认已保存');
 const picker = page.locator('input[type="file"]');
 const current = name => page.getByRole('heading', { name, exact: true });
 async function restore(file) {
-  await button('选择备份文件').click();
-  await picker.setInputFiles(file);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), button('选择备份文件').click()]);
+  await chooser.setFiles(file);
   await button('确认替换').waitFor();
 }
 try {
@@ -52,8 +52,8 @@ try {
   await page.getByRole('checkbox', { name: '现金', exact: true }).waitFor();
   await page.getByLabel('按分类筛选').getByRole('option', { name: '新刊' }).waitFor({ state: 'attached' });
   await nav('/staff/backup');
-  await button('选择备份文件').click();
-  await picker.setInputFiles({ ...file, buffer: Buffer.from('wrong') });
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), button('选择备份文件').click()]);
+  await chooser.setFiles({ ...file, buffer: Buffer.from('wrong') });
   await page.getByRole('alert').waitFor();
   assert.equal(await button('确认替换').count(), 0);
   await picker.setInputFiles(file);
@@ -77,7 +77,26 @@ try {
   console.log('PASS 无效备份和存储失败均保留原展会和原密码，重开后仍能使用');
 
   await nav('/staff/backup');
+  // 模拟读取一份很慢的备份时先离开，返回后核对另一份备份。
+  const [otherBackup] = await Promise.all([page.waitForEvent('download'), button('导出备份').click()]);
+  await page.evaluate(() => {
+    const original = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = function () {
+      if (this.name !== 'slow.sqlite3') return original.call(this);
+      File.prototype.arrayBuffer = original;
+      return new Promise(resolve => {
+        window.finishSlowRead = async () => resolve(await original.call(this));
+      });
+    };
+  });
+  const [slow] = await Promise.all([page.waitForEvent('filechooser'), button('选择备份文件').click()]);
+  await slow.setFiles({ ...file, name: 'slow.sqlite3', buffer: await readFile(await otherBackup.path()) });
+  await page.waitForFunction(() => !!window.finishSlowRead);
+  await nav('/');
+  await nav('/staff/backup');
   await restore(file);
+  await page.getByText(/「春季同人展」/).waitFor();
+  await page.evaluate(() => window.finishSlowRead());
   await button('确认替换').click();
   await pin('4321');
   await page.getByText('后台密码不正确').waitFor();
@@ -90,7 +109,7 @@ try {
   await page.getByText('春日刊', { exact: true }).waitFor();
   assert.equal(await page.getByText('秋日刊', { exact: true }).count(), 0);
   assert.deepEqual(errors, []);
-  console.log('PASS 恢复替换全部展会，重开后只接受备份中的密码并保留商品');
+  console.log('PASS 忽略之前选的慢文件，恢复核对过的展会，重开后只接受该备份的密码并保留商品');
 } catch (error) {
   console.error((await page.locator('body').innerText()).slice(0, 520));
   throw error;

@@ -24,7 +24,19 @@
     <title>Doujin POS 同人摊位电子菜单</title>
   </head>
   <body data-page-node-id="VmXMXgPIqvLLaQDDjHFOF3">
-    <div id="root" data-page-node-id="Xr5PqXGFfjeTtC0G3N3iWa"></div>
+    <div id="root" data-page-node-id="Xr5PqXGFfjeTtC0G3N3iWa">
+      <div role="status" style="padding:25vh 24px 0;text-align:center;font:16px/1.6 system-ui,sans-serif">
+        <strong>正在打开 Doujin POS…</strong>
+        <p id="start-help" hidden>首次打开需要联网。请检查网络，或<a href="">重新加载</a>。</p>
+        <noscript>请允许浏览器运行 JavaScript，再重新打开。</noscript>
+      </div>
+    </div>
+    <script>
+      setTimeout(() => {
+        const hint = document.getElementById('start-help');
+        if (hint) hint.hidden = false;
+      }, 10000);
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

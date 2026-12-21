@@ -51,5 +51,5 @@ export function importFileHint(userAgent: string): string {
   if (/iPhone|iPad|iPod|Macintosh/i.test(userAgent)) {
     return '文件显示为灰色时，请先在「文件」里把备份下载到本机。';
   }
-  return '请选择从 Doujin POS 导出的 .sqlite3 或 .db 文件。';
+  return '请选择 Doujin POS 导出的备份（.sqlite3 或 .db）。';
 }

@@ -15,26 +15,41 @@ export const useOffline = create<OfflineState>(() => ({
 let registration: ServiceWorkerRegistration | undefined;
 const change = useOffline.setState;
 
-// 同一份缓存必须包含当前页的脚本、样式、数据库线程和 SQLite。旧版本的入口不能替代当前版本。
-async function checkFiles() {
+// Workbox 用带版本号的静态资源路径作键。只补本页构建清单中的文件，不覆盖入口和其他版本。
+async function restoreAsset(cache: Cache, path: string) {
+  const response = await fetch(path, { cache: 'reload' });
+  const mime = response.headers.get('content-type') ?? '';
+  const expected = path.endsWith('.wasm') ? 'application/wasm' : path.endsWith('.css') ? 'text/css' : 'javascript';
+  if (response.status !== 200 || response.url !== new URL(path, location.origin).href || !mime.includes(expected)) {
+    throw new Error('离线文件下载失败');
+  }
+  await cache.put(path, response);
+}
+
+async function checkFiles(repair = false) {
   if (registration?.active?.state !== 'activated') return;
+  const release = document.querySelector<HTMLMetaElement>('meta[name="offline-assets"]')?.content;
+  const files = release?.split(' ') ?? [];
   try {
-    const assets = [
-      ...Array.from(document.querySelectorAll<HTMLScriptElement>('script[type="module"][src]'), el => el.src),
-      ...Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'), el => el.href)
-    ].filter(url => new URL(url).origin === location.origin).map(url => new URL(url).pathname);
-    for (const key of await caches.keys()) {
-      if (!key.startsWith('workbox-precache')) continue;
-      const paths = (await (await caches.open(key)).keys()).map(req => new URL(req.url).pathname);
-      if (paths.includes('/index.html') && assets.length > 0 && assets.every(asset => paths.includes(asset))
-        && paths.some(path => path.endsWith('.wasm'))
-        && paths.some(path => path.startsWith('/assets/worker-') && path.endsWith('.js'))
-        && paths.some(path => path.startsWith('/assets/sqlite3-opfs-async-proxy-'))) {
+    if (release && files.every(path => /^\/assets\/[\w.-]+\.(js|css|wasm)$/.test(path))
+      && files.some(path => path.endsWith('.wasm')) && files.some(path => path.startsWith('/assets/worker-'))) {
+      for (const key of await caches.keys()) {
+        if (!key.startsWith('workbox-precache')) continue;
+        const cache = await caches.open(key);
+        const keys = await cache.keys();
+        const paths = new Set(keys.map(req => new URL(req.url).pathname));
+        // 新版等待接管时，同一个缓存中可能有两份入口。当前页也必须能离线重开。
+        const entries = keys.filter(req => new URL(req.url).pathname === '/index.html');
+        const pages = await Promise.all(entries.map(async req => (await cache.match(req))?.text()));
+        if (!pages.some(html => html?.includes(release))) continue;
+        const missing = files.filter(path => !paths.has(path));
+        if (missing.length && !repair) continue;
+        for (const path of missing) await restoreAsset(cache, path);
         change({ status: 'ready' });
         return;
       }
     }
-  } catch { /* 不允许读取缓存时，不承诺能够离线打开。 */ }
+  } catch { /* 浏览器不允许读写缓存时，保留在线使用和重试入口。 */ }
   change({ status: 'unavailable' });
 }
 
@@ -60,23 +75,54 @@ function watch(worker: ServiceWorker) {
 
 export async function setupPwa() {
   if (import.meta.env.DEV) return;
+  change({ online: navigator.onLine });
   if (!('serviceWorker' in navigator)) {
     change({ status: 'unavailable' });
     return;
   }
   window.addEventListener('online', () => change({ online: true, notice: '' }));
   window.addEventListener('offline', () => change({ online: false, notice: '' }));
-  window.addEventListener('focus', checkFiles);
+  window.addEventListener('focus', () => { void checkFiles(); });
+  await registerOffline();
+}
+
+async function registerOffline() {
   try {
     // 不在领货、收款期间自动刷新。只允许设置页确认后接管并重新打开一次。
     const sw = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
-    registration = sw;
+    if (sw !== registration) {
+      registration = sw;
+      sw.addEventListener('updatefound', () => { if (sw.installing) watch(sw.installing); });
+    }
     if (sw.waiting) change({ updateAvailable: true });
     if (sw.active) watch(sw.active);
     if (sw.installing) watch(sw.installing);
-    sw.addEventListener('updatefound', () => { if (sw.installing) watch(sw.installing); });
   } catch {
     change({ status: 'unavailable' });
+  }
+}
+
+export async function retryOffline() {
+  if (useOffline.getState().checking) return;
+  change({ checking: true, status: 'preparing', notice: '' });
+  try {
+    if (!registration?.active) {
+      // 首次安装被中断时，旧注册可能已失效。重新注册，保留当前页面和订单。
+      await registerOffline();
+      if (useOffline.getState().status === 'unavailable') change({ notice: '下载失败，请检查网络和可用空间。' });
+    } else {
+      await checkFiles(true);
+      if (useOffline.getState().status === 'unavailable') {
+        await registration.update();
+        if (!registration.installing && !registration.waiting) {
+          change({ notice: '请检查可用空间和网络，再重新打开页面。' });
+        }
+      }
+    }
+  } catch {
+    change({ status: 'unavailable', notice: '请检查网络后重试。' });
+  } finally {
+    change({ checking: false });
   }
 }
 
@@ -91,7 +137,9 @@ export async function checkUpdate() {
     await registration.update();
     await checkFiles();
     if (registration.waiting) change({ updateAvailable: true });
-    else change({ notice: registration.installing ? '正在下载新版本…' : '已是最新版本。' });
+    else if (useOffline.getState().status === 'ready') {
+      change({ notice: registration.installing ? '正在下载新版本…' : '已是最新版本。' });
+    }
   } catch {
     change({ notice: '无法检查更新，请检查网络后重试。' });
   } finally {

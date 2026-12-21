@@ -214,7 +214,7 @@ export interface ReplacePreview {
   warnings: string[];
 }
 
-export async function stageImport(bytes: Uint8Array): Promise<ReplacePreview> {
+export async function stageImport(bytes: Uint8Array, signal?: AbortSignal): Promise<ReplacePreview> {
   const current = await db.status();
   const [currentEvents, currentOrders, currentCompleted, currentProducts, pending] = await Promise.all([
     db.read<{ c: number }>('SELECT COUNT(*) AS c FROM events'),
@@ -223,6 +223,7 @@ export async function stageImport(bytes: Uint8Array): Promise<ReplacePreview> {
     db.read<{ c: number }>('SELECT COUNT(*) AS c FROM products'),
     db.read<{ c: number }>("SELECT COUNT(*) AS c FROM orders WHERE status = 'pending_payment'")
   ]);
+  signal?.throwIfAborted();
   const candidate = await db.importStage(bytes);
   const warnings: string[] = [];
   if (candidate.datasetId !== current.datasetId) {
@@ -247,10 +248,10 @@ export async function stageImport(bytes: Uint8Array): Promise<ReplacePreview> {
   };
 }
 
-export async function commitImport() {
+export async function commitImport(stageId: number) {
   const previous = (await db.status()).slot;
   if (readStoredSlot() !== previous) throw new Error('当前打开的数据已变化，请刷新后重试。');
-  const { slot } = await db.importCommit();
+  const { slot } = await db.importCommit(stageId);
   try {
     await setSetting('db.active_slot', slot);
     const status = await db.status();
@@ -319,6 +320,6 @@ export async function previewNewDatabase(): Promise<NewDatabasePreview> {
  * 购物车、当前订单、当前展会、后台解锁状态说的都是**旧库**的东西。
  */
 export async function createEmptyDatabase() {
-  await db.newStage();
-  return commitImport();
+  const staged = await db.newStage();
+  return commitImport(staged.stageId);
 }

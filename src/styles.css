@@ -575,7 +575,7 @@ input[type='file']::file-selector-button { font: inherit; min-height: var(--tap)
 .setup-brand { display: flex; align-items: center; gap: 10px; font-size: var(--fs-lead); font-weight: 800; }
 .setup-page .setup-brand + h1 { margin-top: var(--sp-5); }
 .setup-page h2 { margin-top: var(--sp-5); padding-top: var(--sp-4); border-top: 1px solid var(--line); }
-.setup-page input[type=file] { width: 100%; min-width: 0; font-size: var(--fs-small); }
+.restore-review, .save-confirm { min-width: 0; overflow-wrap: anywhere; }
 .setup-page .kv { min-width: 0; grid-template-columns: auto minmax(0, 1fr); }
 .restore-review table { width: 100%; margin-block: var(--sp-3); }
 .restore-review :is(th,td) { padding: 6px; text-align: right; white-space: normal; }
@@ -1365,6 +1365,7 @@ body:has(.modal-backdrop) { overflow: hidden; }
 
 .center-page { display: flex; align-items: center; justify-content: center; min-height: 60vh; padding: var(--sp-5); overflow-y: auto; }
 .center-page .card { max-width: 620px; width: 100%; text-align: center; }
+.boot-card [role="status"] .row { justify-content: center; }
 
 /* ---------------------------------------------------- PIN 数字键盘
    键盘原来吃的是全局 button 规则的字号，而后台密度档把 --fs-small 压到 13px，

@@ -9,7 +9,7 @@ import { errorMessage, useApp } from '../../store';
 import { ErrorBox, Spinner, useAsync } from '../components';
 import { OfflineBadge } from '../OfflineStatus';
 import { confirmEnterKiosk } from '../kiosk-entry';
-import { ORDER_STATUS_LABEL, orderStatusClass } from '../order-status';
+import { orderStatusLabel, orderStatusClass } from '../order-status';
 
 export default function HomePage() {
   const navigate = useNavigate();
@@ -110,7 +110,7 @@ export default function HomePage() {
             <tbody>{recent.data.map(order => <tr key={order.id}>
               <th scope="row">#{order.human_readable_number}</th>
               <td><div className="recent-order-summary">{order.item_summary || '查看商品明细'}</div><div className="tiny muted">{new Date(order.created_at).toLocaleString('zh-CN')} · {order.source === 'kiosk' ? '顾客下单' : '摊主开单'}</div></td>
-              <td><span className={`badge ${orderStatusClass(order.status)}`}>{order.status === 'pending_payment' && order.total_minor === 0 ? '待发放' : ORDER_STATUS_LABEL[order.status]}</span></td>
+              <td><span className={`badge ${orderStatusClass(order.status)}`}>{orderStatusLabel(order.status, order.total_minor)}</span></td>
               <td>{order.status === 'pending_payment' ? <button className="small recent-order-action" onClick={() => navigate(`/staff/pending?order=${order.id}`)}>{order.total_minor ? '去收款' : '去发放'}</button> : <button className="small recent-order-action" onClick={() => navigate(`/staff/orders?order=${order.id}`)}>查看详情</button>}</td>
             </tr>)}</tbody>
           </table>

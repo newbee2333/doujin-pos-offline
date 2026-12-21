@@ -1,10 +1,12 @@
 import type { Workbook } from 'exceljs';
 import { layoutDetailSheet, layoutOverview } from './report-layout';
 import type { Event } from '../domain/types';
+import { ORDER_STATUS_LABEL, orderStatusLabel } from '../domain/order-status';
 import { ex } from './context';
 import { getEvent } from './events';
+import { TX_TYPE_LABEL } from './inventory';
 import { getDashboard, getExpectedCash, getPaymentSummary, getProductRanking, listCashMovements, listSettlements } from './reports';
-import { label, localDate, majorAmount, PRESENCE_COLUMNS, reportFilename, STATUS_LABEL, stockPresence, unitLabel } from './report-format';
+import { label, localDate, majorAmount, PRESENCE_COLUMNS, reportFilename, stockPresence, unitLabel } from './report-format';
 
 type Value = string | number | Date | null;
 type Kind = 'text' | 'number' | 'money' | 'date';
@@ -29,7 +31,7 @@ export async function collectReport(eventId: string): Promise<ReportData> {
       FROM orders o LEFT JOIN payments p ON p.order_id=o.id
       LEFT JOIN refunds r ON r.order_id=o.id LEFT JOIN order_corrections oc ON oc.order_id=o.id
       WHERE o.event_id=? ORDER BY o.human_readable_number`, [eventId]),
-    ex().read<Row>(`SELECT o.human_readable_number, o.status, oi.* FROM order_items oi
+    ex().read<Row>(`SELECT o.human_readable_number, o.status, o.total_minor AS order_total_minor, oi.* FROM order_items oi
       JOIN orders o ON o.id=oi.order_id WHERE o.event_id=? ORDER BY o.human_readable_number, oi.rowid`, [eventId]),
     ex().read<Row>(`SELECT p.name AS product_name, v.name AS variant_name, v.sku, ${PRESENCE_COLUMNS},
         i.* FROM inventory i
@@ -48,49 +50,49 @@ export async function collectReport(eventId: string): Promise<ReportData> {
   const moneyCol = (title: string) => col(`${title}（${event.currency === 'CNY' ? '元' : '日元'}）`, 18, 'money');
   const currentSettlement = settlements.find(s => !s.superseded);
   const overview: ReportTable = {
-    name: '营业总览', note: '金额为导出时的营业快照，不是利润。明细与总览使用相同统计口径。',
+    name: '营业总览', note: '本表汇总导出时的销售、退款和现金记录。净销售额尚未扣除成本。',
     columns: [col('指标', 28), col('数值', 25, 'number'), col('单位', 18), col('说明', 76)],
     rows: [
-      ['销售额', money(dashboard.salesMinor), unit, '含之后已退款的原销售；不含待付款、取消、纠错订单'],
-      ['本场原价金额', money(dashboard.listSalesMinor), unit, '按下单时本场定价计算；不是实收，也不是利润'],
-      ['优惠合计', money(dashboard.discountMinor), unit, '活动价、单品人工优惠、满减与整单人工优惠的总让利；不计为退款'],
+      ['销售额', money(dashboard.salesMinor), unit, '包含已退款订单的原金额。待付款、已取消和已撤销的订单不计入。'],
+      ['本场原价金额', money(dashboard.listSalesMinor), unit, '按下单时本场的原价计算，未扣优惠。'],
+      ['优惠合计', money(dashboard.discountMinor), unit, '包括活动价、满减和摊主改价省下的金额。'],
       ['退款额', money(dashboard.refundMinor), unit, '实际退款金额'],
       ['净销售额', money(dashboard.netSalesMinor), unit, '销售额减退款额，未扣成本'],
-      ['纠错金额', money(dashboard.correctionMinor), unit, '误记撤销，独立列示，不计销售额或退款额'],
-      ['销售件数', dashboard.unitsSold, '件', '不含赠品；含已退款订单原件数，套装按套计'],
+      ['已撤销金额', money(dashboard.correctionMinor), unit, '误记后撤销的金额，不计入销售额或退款额。'],
+      ['销售件数', dashboard.unitsSold, '件', '含已退款订单的件数，套装按套计，赠品另算。'],
       ['赠品发放', dashboard.giftUnits, '件', '含已退款订单原发放件数'],
-      ...Object.entries(dashboard.counts).map(([status, count]): Value[] => [label(status, STATUS_LABEL), count, '单', '导出时订单状态']),
+      ...Object.entries(dashboard.counts).map(([status, count]): Value[] => [label(status, ORDER_STATUS_LABEL), count, '单', '导出时订单状态']),
       ['开场备用金', money(cash.openingMinor), unit, ''],
-      ['有效现金收款', money(cash.cashSalesMinor), unit, '含已退款订单原收款，不含纠错订单'],
+      ['有效现金收款', money(cash.cashSalesMinor), unit, '含退款前收到的现金，已撤销的订单不计入。'],
       ['实际现金退款', money(cash.cashRefundMinor), unit, ''],
       ['现金存入', money(cash.depositMinor), unit, '加入钱箱的现金'],
       ['现金取出', money(cash.withdrawalMinor), unit, '从钱箱取走的现金'],
-      ['理论钱箱', money(cash.expectedMinor), unit, '备用金＋有效现金收款－现金退款＋存入－取出'],
-      ['最近盘点现金', currentSettlement ? money(currentSettlement.actual_cash_minor) : null, unit, currentSettlement ? '最近一次保存结算的盘点值' : '尚未保存结算，留空不表示零'],
-      ['最近结算差额', currentSettlement ? money(currentSettlement.difference_minor) : null, unit, '相对该次结算的理论现金，正数为多款、负数为少款'],
-      ['最近结算时间', currentSettlement ? date(currentSettlement.settled_at) : null, event.timezone, '结算后如继续记账，盘点值可能与当前理论钱箱不同']
+      ['账面现金', money(cash.expectedMinor), unit, '备用金＋有效现金收款－现金退款＋存入－取出'],
+      ['最近盘点现金', currentSettlement ? money(currentSettlement.actual_cash_minor) : null, unit, currentSettlement ? '最近一次保存结算的盘点值' : '还没保存过结算。'],
+      ['最近结算差额', currentSettlement ? money(currentSettlement.difference_minor) : null, unit, '实盘现金减账面现金。正数表示多出，负数表示短少。'],
+      ['最近结算时间', currentSettlement ? date(currentSettlement.settled_at) : null, event.timezone, '结算后继续记账会改变账面现金。']
     ]
   };
   return { event, generatedAt, revision: before, tables: [
     overview,
-    { name: '商品销售', note: '含已退款订单的原销售，不扣退货；套装收入计在套装上，赠品金额为零。',
-      columns: [col('商品', 36), col('规格', 20), col('SKU', 16), col('销售件数', 14, 'number'), moneyCol('销售额'), col('含退款订单数', 18, 'number')],
+    { name: '商品销售', note: '销售额和件数包含已退款的订单。套装按套计，赠品金额为零。',
+      columns: [col('商品', 36), col('规格', 20), col('商品编号', 16), col('销售件数', 14, 'number'), moneyCol('销售额'), col('退款单数', 18, 'number')],
       rows: ranking.map(r => [r.product_name, r.variant_name, r.sku, r.units, money(r.amount_minor), r.refund_order_count]) },
-    { name: '收款汇总', note: '有效收款含退款订单的原收款；退款单独扣除；纠错订单不计入。',
+    { name: '收款汇总', note: '净流入等于收款减去退款。已撤销的订单不计入收款。',
       columns: [col('收款方式'), col('方式类型'), moneyCol('有效收款'), moneyCol('实际退款'), moneyCol('净流入'), col('收款单数', 16, 'number')],
       rows: payments.map(r => [r.method_name, label(r.method_type), money(r.received_minor), money(r.refunded_minor), money(r.net_minor), r.order_count]) },
-    { name: '订单', note: '包含全部状态；订单金额不能直接求和当销售额。有效销售额仅含成交及退款订单的原销售。',
-      columns: [col('订单号', 14, 'number'), col('状态', 15), moneyCol('订单金额'), moneyCol('有效销售额'), moneyCol('退款额'), col('收款方式'), col('来源', 18), col('创建时间', 24, 'date'), col('成交时间', 24, 'date'), col('退款原因', 35), col('纠错原因', 35), moneyCol('本场原价金额'), moneyCol('优惠合计')],
-      rows: orders.map(r => { const q = r.pricing_json ? JSON.parse(String(r.pricing_json)) : null; return [Number(r.human_readable_number), label(r.status, STATUS_LABEL), money(r.total_minor), ['completed','refunded'].includes(text(r.status)) ? money(r.total_minor) : 0, money(r.refund_minor), text(r.method_name_snapshot), label(r.source), date(r.created_at), date(r.completed_at), text(r.refund_reason), text(r.correction_reason), money(q?.listTotal ?? r.total_minor), money(q?.discount ?? 0)]; }) },
-    { name: '订单明细', note: '商品名、规格、价格保留成交时快照。包括待付款、取消及纠错明细，汇总前请筛选订单状态。',
-      columns: [col('订单号', 12, 'number'), col('订单状态', 14), col('商品', 36), col('规格', 20), col('SKU', 16), col('商品类型', 14), moneyCol('调价后单价'), col('数量', 12, 'number'), moneyCol('调价后小计'), moneyCol('本场原价单价'), moneyCol('满减分摊'), moneyCol('整单优惠分摊'), moneyCol('优惠后金额'), col('单品人工优惠', 18)],
-      rows: items.map(r => { const q = r.pricing_json ? JSON.parse(String(r.pricing_json)) : null; return [Number(r.human_readable_number), label(r.status, STATUS_LABEL), text(r.product_name_snapshot), text(r.variant_name_snapshot), text(r.sku_snapshot), label(r.product_type_snapshot), money(r.unit_price_minor), Number(r.quantity), money(r.subtotal_minor), money(q?.listUnit ?? r.unit_price_minor), money(q?.thresholdDiscount ?? 0), money(q?.orderDiscount ?? 0), money(r.net_minor ?? r.subtotal_minor), q?.manual ? '是' : '否']; }) },
-    { name: '库存', note: '可售库存＝实物库存－待付款预留。套装共用成分库存，不应把套装当作额外实物库存相加。「在场状态」列标出已移出本场与仅作套装成分的规格。',
-      columns: [col('商品', 36), col('规格', 20), col('SKU', 16), col('在场状态', 18), col('初始入库', 14, 'number'), col('实物库存', 14, 'number'), col('待付款预留', 16, 'number'), col('可售库存', 14, 'number')],
+    { name: '订单', note: '汇总销售额请用「有效销售额」一列。已退款订单保留原销售额，退款另列。',
+      columns: [col('取货号', 14, 'number'), col('状态', 15), moneyCol('订单金额'), moneyCol('有效销售额'), moneyCol('退款额'), col('收款方式'), col('来源', 18), col('创建时间', 24, 'date'), col('成交时间', 24, 'date'), col('退款原因', 35), col('撤销原因', 35), moneyCol('本场原价金额'), moneyCol('优惠合计')],
+      rows: orders.map(r => { const q = r.pricing_json ? JSON.parse(String(r.pricing_json)) : null; return [Number(r.human_readable_number), orderStatusLabel(text(r.status), Number(r.total_minor)), money(r.total_minor), ['completed','refunded'].includes(text(r.status)) ? money(r.total_minor) : 0, money(r.refund_minor), text(r.method_name_snapshot), label(r.source), date(r.created_at), date(r.completed_at), text(r.refund_reason), text(r.correction_reason), money(q?.listTotal ?? r.total_minor), money(q?.discount ?? 0)]; }) },
+    { name: '订单明细', note: '商品名和规格按下单时的记录显示。统计销售额请筛选「已完成」和「已退款」，再合计「优惠后金额」。',
+      columns: [col('取货号', 12, 'number'), col('订单状态', 14), col('商品', 36), col('规格', 20), col('商品编号', 16), col('商品类型', 14), moneyCol('调价后单价'), col('数量', 12, 'number'), moneyCol('调价后小计'), moneyCol('本场原价单价'), moneyCol('满减分摊'), moneyCol('整单优惠分摊'), moneyCol('优惠后金额'), col('单品人工优惠', 18)],
+      rows: items.map(r => { const q = r.pricing_json ? JSON.parse(String(r.pricing_json)) : null; return [Number(r.human_readable_number), orderStatusLabel(text(r.status), Number(r.order_total_minor)), text(r.product_name_snapshot), text(r.variant_name_snapshot), text(r.sku_snapshot), label(r.product_type_snapshot), money(r.unit_price_minor), Number(r.quantity), money(r.subtotal_minor), money(q?.listUnit ?? r.unit_price_minor), money(q?.thresholdDiscount ?? 0), money(q?.orderDiscount ?? 0), money(r.net_minor ?? r.subtotal_minor), q?.manual ? '是' : '否']; }) },
+    { name: '库存', note: '可用库存＝实际库存－预留。套装和单品共用库存。查看「在场状态」能分辨哪些商品只用于套装、哪些已移出本场。',
+      columns: [col('商品', 36), col('规格', 20), col('商品编号', 16), col('在场状态', 18), col('初始入库', 14, 'number'), col('实际库存', 14, 'number'), col('待付款预留', 16, 'number'), col('可用库存', 14, 'number')],
       rows: inventory.map(r => [text(r.product_name), text(r.variant_name), text(r.sku), stockPresence(r), Number(r.initial_stock), Number(r.physical_stock), Number(r.reserved_stock), Number(r.physical_stock) - Number(r.reserved_stock)]) },
-    { name: '库存流水', note: '增减是有符号数：正数增加，负数减少；释放预留不代表实物出库。',
-      columns: [col('时间', 24, 'date'), col('变动类型', 20), col('商品', 38), col('规格', 28), col('实物增减', 16, 'number'), col('预留增减', 16, 'number'), col('原因', 42), col('订单号', 14, 'number')],
-      rows: transactions.map(r => [date(r.created_at), label(r.type), text(r.product_name), text(r.variant_name), Number(r.delta_physical), Number(r.delta_reserved), text(r.reason), r.human_readable_number === null ? null : Number(r.human_readable_number)]) },
+    { name: '库存流水', note: '正数表示增加，负数表示减少。取消订单时只解除预留，实际库存不变。',
+      columns: [col('时间', 24, 'date'), col('变动类型', 20), col('商品', 38), col('规格', 28), col('实际库存增减', 16, 'number'), col('预留增减', 16, 'number'), col('原因', 42), col('取货号', 14, 'number')],
+      rows: transactions.map(r => [date(r.created_at), label(r.type, TX_TYPE_LABEL), text(r.product_name), text(r.variant_name), Number(r.delta_physical), Number(r.delta_reserved), text(r.reason), r.human_readable_number === null ? null : Number(r.human_readable_number)]) },
     { name: '现金流水', note: '备用金、存入和取出记录。销售收款与退款请看收款汇总。',
       columns: [col('时间', 24, 'date'), col('类型', 22), moneyCol('金额'), col('备注', 60)],
       rows: movements.map(r => [date(r.created_at), label(r.type), money(r.amount_minor), r.reason]) }

@@ -9,12 +9,14 @@ import {
   useNavigate
 } from 'react-router-dom';
 import './styles.css';
+import { setupPwa } from './pwa';
 import { checkCapabilities, requestPersistence, acquireOwnership } from './db/storage-guard';
 import {
   errorMessage,
   isFirstLaunch,
   markInitialized,
   openDatabase,
+  prepareDatabase,
   readStoredSlot,
   useApp
 } from './store';
@@ -55,27 +57,41 @@ function releaseActiveOwnership() {
 }
 
 function BootScreen() {
-  const diagnostics = useApp((s) => s.diagnostics);
-  const error = useApp((s) => s.error);
-  const stage = useApp((s) => s.stage);
+  const error = useApp(s => s.error);
+  const stage = useApp(s => s.stage);
   const bootstrap = useBootstrap();
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (stage !== 'loading-files') return;
+    const timer = window.setTimeout(() => setSlow(true), 10000);
+    return () => window.clearTimeout(timer);
+  }, [stage]);
+  const firstUse = isFirstLaunch();
+  const label = stage === 'loading-files'
+    ? firstUse ? '正在加载，请保持联网…' : '正在加载离线功能…'
+    : firstUse ? '正在准备首次使用…' : '正在打开本机数据…';
   return (
     <div className="center-page">
-      <div className="card">
-        <h2>{stage === 'error' ? '无法打开本机数据' : '正在打开 Doujin POS'}</h2>
-        {error ? <ErrorBox message={error} /> : <Spinner label="正在读取商品和订单…" />}
-        {stage === 'error' ? (
-          <button className="primary" onClick={bootstrap}>
-            重试
-          </button>
-        ) : null}
-        {diagnostics.capabilities?.details?.length ? (
-          <ul className="small muted" style={{ textAlign: 'left' }}>
-            {diagnostics.capabilities.details.map((d: string) => (
-              <li key={d}>{d}</li>
-            ))}
-          </ul>
-        ) : null}
+      <div className="card boot-card">
+        {stage === 'load-failed' || stage === 'error' ? (
+          <>
+            <h2>{stage === 'load-failed' ? '无法加载 Doujin POS' : '无法打开本机数据'}</h2>
+            <ErrorBox message={error} />
+            <button className="primary" onClick={bootstrap}>重试</button>
+          </>
+        ) : (
+          <>
+            <h2>正在打开 Doujin POS</h2>
+            <div role="status"><Spinner label={label} /></div>
+            {slow && stage === 'loading-files' && (
+              <>
+                <p className="small muted">加载时间比平时长。可以继续等，或检查网络后重新加载。</p>
+                <button onClick={() => window.location.reload()}>重新加载</button>
+              </>
+            )}
+          </>
+        )}
       </div>
     </div>
   );
@@ -87,8 +103,8 @@ function BlockedScreen() {
   return (
     <div className="center-page">
       <div className="card">
-        <h2>当前环境不能营业</h2>
-        <p className="small muted">请复制网址，用系统浏览器、Chrome 或 Edge 打开，避开无痕模式。换浏览器后，原来的数据需要从备份与恢复。</p>
+        <h2>这个浏览器暂时打不开 Doujin POS</h2>
+        <p className="small muted">请用系统浏览器、Chrome 或 Edge 的普通窗口打开这个网址。换浏览器时，先在原浏览器导出备份，再到新浏览器恢复。</p>
         <details>
           <summary>查看技术详情</summary>
           <p className="small muted">
@@ -206,7 +222,17 @@ function useBootstrap() {
         try { sessionStorage.setItem('doujin-pos:storage-notice', '1'); } catch { /* 刷新时再次询问 */ }
       }
       useApp.getState().setLimitedMode(!persistence.granted);
-      const status = await openDatabase(readStoredSlot());
+      const slot = readStoredSlot();
+      setStage('loading-files');
+      try {
+        await prepareDatabase();
+      } catch {
+        releaseActiveOwnership();
+        setStage('load-failed', '页面文件没有下载完。请检查网络后重试。');
+        return;
+      }
+      setStage('checking');
+      const status = await openDatabase(slot);
       setDbStatus(status);
       const eventId = await resolveCurrentEventId();
       setCurrentEvent(eventId || null);
@@ -609,7 +635,12 @@ export default function App() {
     void bootstrap();
   }, [bootstrap]);
 
-  if (stage === 'idle' || stage === 'checking') return <BootScreen />;
+  // 先让当前页面加载营业所需文件，避免首次打开时和整站离线下载争用带宽。
+  useEffect(() => {
+    if (stage === 'ready') void setupPwa();
+  }, [stage]);
+
+  if (stage === 'idle' || stage === 'checking' || stage === 'loading-files' || stage === 'load-failed') return <BootScreen />;
   if (stage === 'another-window') return <AnotherWindowScreen />;
   if (stage === 'declined-limited') return <DeclinedLimitedScreen />;
   if (stage === 'blocked') return <BlockedScreen />;

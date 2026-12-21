@@ -16,7 +16,7 @@ export interface CartItem {
   coverAssetId: string | null;
 }
 
-export type BootStage = 'idle' | 'checking' | 'ready' | 'blocked' | 'declined-limited' | 'another-window' | 'error';
+export type BootStage = 'idle' | 'checking' | 'loading-files' | 'load-failed' | 'ready' | 'blocked' | 'declined-limited' | 'another-window' | 'error';
 
 export interface BootDiagnostics {
   capabilities: CapabilityReport | null;
@@ -105,6 +105,10 @@ export function markInitialized() {
 }
 
 export { readStoredSlot } from './db/active-slot';
+
+export function prepareDatabase() {
+  return db.prepare();
+}
 
 let bound = false;
 

@@ -6,7 +6,7 @@ import { getActiveEvent, getEvent } from '../../services/events';
 import { applyReplacedDatabase, errorMessage, useApp } from '../../store';
 import SaveDatabase from '../SaveDatabase';
 import BackupNudge from '../BackupNudge';
-import SetupPage from './Setup';
+import SetupPage, { BackupPicker } from './Setup';
 import { ErrorBox, Modal, Spinner, useAsync } from '../components';
 
 export default function StaffBackupPage() {
@@ -15,20 +15,20 @@ export default function StaffBackupPage() {
   const showToast = useApp(s => s.showToast);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [showImport, setShowImport] = useState(false);
+  const [restoreFile, setRestoreFile] = useState<File | null>(null);
   const [showNew, setShowNew] = useState(false);
   const [ackSaved, setAckSaved] = useState(false);
   const [ackLost, setAckLost] = useState(false);
   const event = useAsync(() => eventId ? getEvent(eventId) : Promise.resolve(null), [eventId]);
   const active = useAsync(getActiveEvent, [showNew]);
-  const snapshot = useAsync(previewNewDatabase, [showImport]);
+  const snapshot = useAsync(previewNewDatabase, [restoreFile]);
   const status = useAsync(() => db.status(), [snapshot.data]);
   const backup = snapshot.data?.backup ?? null;
   const counts = snapshot.data?.current;
   const savedAt = backup?.lastConfirmedSavedAt;
   const saveProps = { state: backup, eventName: event.data?.name, reload: snapshot.reload, busy, onBusy: setBusy };
 
-  if (showImport) return <SetupPage onCancel={() => setShowImport(false)} />;
+  if (restoreFile) return <SetupPage initialFile={restoreFile} onCancel={() => setRestoreFile(null)} />;
 
   async function doNewDatabase() {
     if (busy || !ackSaved || (!savedAt && !ackLost)) return;
@@ -76,8 +76,8 @@ export default function StaffBackupPage() {
 
       <div className="card">
         <h2>从备份恢复</h2>
-        <p className="small muted">换设备或浏览器时，用备份恢复全部展会。两份数据无法合并。</p>
-        <button disabled={busy} onClick={() => setShowImport(true)}>选择备份文件</button>
+        <p className="small muted">选好文件后，可先核对展会和订单。恢复时会替换本机数据，两份记录无法合并。</p>
+        <BackupPicker disabled={busy} onFile={setRestoreFile} />
       </div>
 
       <div className="card">

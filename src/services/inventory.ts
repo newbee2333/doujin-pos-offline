@@ -6,6 +6,12 @@ import { newId, nowIso } from '../domain/ids';
 import { auditStep, beginIdempotent, ex, idempotencyStep } from './context';
 import { DomainError } from './catalog';
 
+export const TX_TYPE_LABEL: Record<InventoryTxType, string> = {
+  initial: '初始入库', reservation: '下单预留', reservation_release: '取消预留', sale: '已售出',
+  refund_return: '退货入库', correction_return: '撤销后入库', restock: '补货',
+  correction: '盘点调整', damaged: '报损', gift: '赠出', personal: '自用', lost: '遗失', other: '其他'
+};
+
 export function getInventory(eventId: string, variantId: string): Promise<InventoryRow | null> {
   return ex().readOne<InventoryRow>(
     'SELECT * FROM inventory WHERE event_id = ? AND variant_id = ?',

@@ -6,7 +6,7 @@ import { formatMoney } from '../../domain/money';
 import { newId } from '../../domain/ids';
 import { errorMessage, useApp } from '../../store';
 import { ErrorBox, Field, Modal, Spinner, useAsync } from '../components';
-import { ORDER_STATUS_LABEL as STATUS_LABEL, orderStatusClass } from '../order-status';
+import { ORDER_STATUS_LABEL as STATUS_LABEL, orderStatusLabel, orderStatusClass } from '../order-status';
 import { confirmEnterKiosk } from '../kiosk-entry';
 import { PriceSummary } from '../Pricing';
 
@@ -92,7 +92,7 @@ export default function StaffOrdersPage() {
           {rows.map(order => <article className="order-list-row" key={order.id} aria-label={`订单 #${order.human_readable_number}`}>
             <div className="order-identity">
               <button className="order-number" onClick={() => showOrder(order.id)}>#{order.human_readable_number}</button>
-              <span className={`badge ${orderStatusClass(order.status)}`}>{order.status === 'pending_payment' && !order.total_minor ? '待发放' : STATUS_LABEL[order.status]}</span>
+              <span className={`badge ${orderStatusClass(order.status)}`}>{orderStatusLabel(order.status, order.total_minor)}</span>
             </div>
             <div className="order-list-content">
               <div className="order-items-summary">{order.item_summary || '查看商品明细'}</div>
@@ -263,7 +263,7 @@ function OrderDetailModal({ eventId, orderId, onClose, onChanged }: {
     >
       <div className="col order-detail">
         <div className="row">
-          <span className={`badge ${orderStatusClass(order.status)}`}>{pending && free ? '待发放' : STATUS_LABEL[order.status]}</span>
+          <span className={`badge ${orderStatusClass(order.status)}`}>{orderStatusLabel(order.status, order.total_minor)}</span>
           <span className="small muted">{new Date(order.created_at).toLocaleString('zh-CN')}</span>
           <span className="spacer" />
           <strong>{total}</strong>

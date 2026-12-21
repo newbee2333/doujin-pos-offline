@@ -300,7 +300,8 @@ describe('P0/P1/P2 逻辑修复回归测试', () => {
     });
     await expect(
       confirmPayment({ orderId: pending2.orderId, paymentMethodId: cashId, tenderedMinor: Number.NaN })
-    ).rejects.toThrow('有效实收金额');
+    ).rejects.toThrow('实收金额');
+    expect((await getOrderDetail(pending2.orderId))?.order.status).toBe('pending_payment');
 
     // 从本场移除 qrId 后不可再用来下单
     await setEventPaymentMethods(eventId, [cashId]);

@@ -92,9 +92,12 @@ try {
 
   await gotoStaff(pageA, 'staff/backup');
 
-  // 先点开恢复面板，才能看到导入用的 file input
-  await pageA.getByRole('button', { name: /选择备份文件/ }).click();
-  await pageA.waitForTimeout(600);
+  // 一次点击直接选文件。取消后保留导出入口。
+  const [chooser] = await Promise.all([
+    pageA.waitForEvent('filechooser'),
+    pageA.getByRole('button', { name: '选择备份文件', exact: true }).click()
+  ]);
+  await chooser.setFiles([]);
   const inputs = await pageA.evaluate(() =>
     Array.from(document.querySelectorAll('input[type="file"]')).map((i) => ({
       accept: i.getAttribute('accept'),
@@ -105,9 +108,6 @@ try {
   if (!inputs.length) fail('accept 检查', '恢复面板里没有找到 file input');
   else if (withAccept.length) fail('accept 属性仍存在', JSON.stringify(withAccept));
   else ok('导入用的 file input 没有 accept 属性', `共 ${inputs.length} 个`);
-
-  // 注意：点开恢复面板会替换整页内容，导出前要重新进入备份页
-  await gotoStaff(pageA, 'staff/backup');
 
   const [download] = await Promise.all([
     pageA.waitForEvent('download', { timeout: 25000 }).catch(() => null),

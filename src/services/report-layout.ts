@@ -96,20 +96,20 @@ export function layoutOverview(sheet: Worksheet, table: ReportTable, data: Repor
   });
   sheet.getRow(5).height = 27;
   sheet.getRow(6).height = 42;
-  note(7, '净销售额＝销售额－退款额，未扣成本。销售额包含已退款订单的原销售；待付款、取消及纠错不计入。');
+  note(7, '净销售额＝销售额－退款额，未扣成本。销售额包含已退款订单的原金额。');
   sheet.getRow(8).height = 10;
   section(9, '订单与件数');
-  metric(10, 1, '已成交订单', '已成交');
+  metric(10, 1, '已完成订单', '已完成');
   metric(10, 4, '待付款订单', '待付款');
   metric(11, 1, '已退款订单', '已退款');
   metric(11, 4, '已取消订单', '已取消');
-  metric(12, 1, '已纠错订单', '已纠错');
+  metric(12, 1, '已撤销订单', '已撤销');
   const sold = metric(12, 4, '原销售件数', '销售件数');
   sold.numFmt = '#,##0" 件"';
-  metric(13, 1, '纠错金额', '纠错金额', true);
+  metric(13, 1, '已撤销金额', '已撤销金额', true);
   const gifts = metric(13, 4, '赠品发放');
   gifts.numFmt = '#,##0" 件"';
-  note(14, '件数含已退款订单的原件数，套装按套计。纠错为误记撤销，金额单列。');
+  note(14, '件数包含已退款订单，套装按套计。已撤销金额不计入销售额或退款额。');
   sheet.getRow(15).height = 10;
   section(16, '钱箱与盘点');
   metric(17, 1, '开场备用金', '开场备用金', true);
@@ -118,12 +118,12 @@ export function layoutOverview(sheet: Worksheet, table: ReportTable, data: Repor
   metric(18, 4, '现金取出', '现金取出', true);
   metric(19, 1, '实际现金退款', '实际现金退款', true);
   metric(19, 4, '最近盘点现金', '最近盘点现金', true);
-  metric(20, 1, '理论钱箱', '理论钱箱', true, true);
+  metric(20, 1, '账面现金', '账面现金', true, true);
   const difference = metric(20, 4, '最近结算差额', '最近结算差额', true, true);
   if (value('最近结算差额') === null) difference.value = '未结算';
-  note(21, '理论钱箱＝备用金＋现金收款－现金退款＋存入－取出。结算差额：正数多款，负数少款。');
+  note(21, '账面现金＝备用金＋现金收款－现金退款＋存入－取出。结算差额为正表示现金多了，为负表示少了。');
   const settled = value('最近结算时间');
-  note(22, settled instanceof Date ? `最近结算：${settled.toISOString().replace('T', ' ').slice(0, 19)}（${data.event.timezone}）。结算后如继续记账，盘点值可能与当前钱箱不同。` : '尚未保存结算，盘点值留空不表示零。');
+  note(22, settled instanceof Date ? `最近结算：${settled.toISOString().replace('T', ' ').slice(0, 19)}（${data.event.timezone}）。结算后继续记账会改变账面现金。` : '还没保存过结算。');
   sheet.getRow(23).height = 10;
   section(24, '商品销售前五名');
   span(sheet, 25, 1, 3, '商品 / 规格', { bold: true, fill: PALE_ROSE });
@@ -146,12 +146,12 @@ export function layoutOverview(sheet: Worksheet, table: ReportTable, data: Repor
   });
   const end = 26 + Math.max(1, products.length);
   if (!products.length) note(26, '本场暂无销售记录');
-  note(end, '按原销售额排序，含已退款原销售，不扣退货；全部商品见「商品销售」。');
-  section(end + 1, '优惠情况（不计为退款）');
+  note(end, '按退款前的销售额排序。查看全部商品，请打开「商品销售」。');
+  section(end + 1, '优惠明细');
   metric(end + 2, 1, '本场原价金额', '本场原价金额', true);
   metric(end + 2, 4, '优惠合计', '优惠合计', true);
-  note(end + 3, '本场原价金额－优惠合计＝销售额。含已退款订单原销售；优惠不是退款，原价金额不是实收。');
-  note(end + 4, '收款、订单及库存请查看对应工作表。完整备份使用数据库导出。');
+  note(end + 3, '本场原价金额－优惠合计＝销售额。退款另计。');
+  note(end + 4, '收款、订单和库存请看对应工作表。换设备时，请在「备份与恢复」里导出备份。');
   sheetSettings(sheet, 'F', end + 4);
 }
 
@@ -183,8 +183,9 @@ export function layoutDetailSheet(sheet: Worksheet, table: ReportTable, data: Re
       cell.numFmt = value instanceof Date ? DATE_FORMAT : column.kind === 'money' ? formatMoney(data) : column.kind === 'number' ? '#,##0;[Red]-#,##0' : '@';
       // 导出为固定营业快照，状态颜色只辅助阅读，不替代文字。
       if (/状态/.test(column.title)) {
-        const color = value === '待付款' ? 'FFA46416' : value === '已成交' ? GREEN : MUTED;
-        paint(cell, { color, bold: value === '待付款', fill: i % 2 === 0 ? PALE : undefined });
+        const pending = value === '待付款' || value === '待发放';
+        const color = pending ? 'FFA46416' : value === '已完成' ? GREEN : MUTED;
+        paint(cell, { color, bold: pending, fill: i % 2 === 0 ? PALE : undefined });
       }
     });
   });

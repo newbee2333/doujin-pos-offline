@@ -1,14 +1,8 @@
 import type { Currency } from '../domain/types';
 
-export const STATUS_LABEL: Record<string, string> = {
-  pending_payment: '待付款', completed: '已成交', voided: '已取消', refunded: '已退款', corrected: '已纠错'
-};
 export const TYPE_LABEL: Record<string, string> = {
   normal: '普通商品', bundle: '套装', gift: '赠品', non_stock: '不计库存',
-  cash: '现金', qr_payment: '扫码支付', other: '其他', kiosk: '游客下单', staff: '摊主收银',
-  initial: '初始入库', reservation: '预留库存', reservation_release: '释放预留',
-  sale: '销售出库', refund_return: '退款返库', correction_return: '纠错返库',
-  restock: '补货', correction: '盘点调整', damaged: '损坏', personal: '自用', lost: '丢失',
+  cash: '现金', qr_payment: '扫码支付', other: '其他', kiosk: '顾客下单', staff: '摊主开单',
   opening: '开场备用金', deposit: '现金存入', withdrawal: '现金取出'
 };
 export const label = (value: unknown, labels = TYPE_LABEL) => labels[String(value)] ?? String(value ?? '');

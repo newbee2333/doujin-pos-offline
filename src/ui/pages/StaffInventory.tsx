@@ -1,16 +1,9 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { initializeStock, listStockHistory, listStockOverview, needsStock, reconcile, type StockOverview } from '../../services/inventory';
+import { initializeStock, listStockHistory, listStockOverview, needsStock, reconcile, TX_TYPE_LABEL, type StockOverview } from '../../services/inventory';
 import { errorMessage, useApp } from '../../store';
 import { ErrorBox, Field, Modal, Spinner, useAsync } from '../components';
 import { AdjustStockModal, type AdjustKind } from '../AdjustStockModal';
-import type { InventoryTxType } from '../../domain/types';
-
-const TX_TYPE_LABEL: Record<InventoryTxType, string> = {
-  initial: '初始入库', reservation: '下单预留', reservation_release: '取消预留', sale: '已售出',
-  refund_return: '退货入库', correction_return: '撤销收款后入库', restock: '补货',
-  correction: '盘点调整', damaged: '报损', gift: '赠出', personal: '自用', lost: '遗失', other: '其他'
-};
 
 function itemName(row: { product_name: string; variant_name: string }) {
   return !row.variant_name || row.variant_name === '默认规格' || row.variant_name === '默认'
