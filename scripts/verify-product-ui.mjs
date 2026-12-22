@@ -160,7 +160,7 @@ await page.waitForTimeout(400);
 const bubbleAfter = await exactTh.locator('.info-bubble').isVisible();
 const bubbleText = await exactTh.locator('.info-bubble').innerText().catch(() => '');
 check('问号点击后弹出说明', !bubbleBefore && bubbleAfter, bubbleText.slice(0, 40) + '…');
-check('说明里写了「剩 N」与「有货 / 少量 / 售罄」', /剩 N/.test(bubbleText) && /有货/.test(bubbleText));
+check('说明里区分了具体余量与少量、售罄', /剩余件数|剩 N/.test(bubbleText) && /少量/.test(bubbleText) && /售罄/.test(bubbleText));
 // 新问号的文案要解释清「剩 / 已售 / 备」三个字，否则摊主看不懂这一格
 await exactTh.locator('.info-dot').click();
 await stockTh.locator('.info-dot').click();
@@ -236,7 +236,7 @@ await page.goto(BASE + 'help', { waitUntil: 'networkidle' });
 await page.waitForTimeout(1500);
 const helpText = await page.evaluate(() => document.body.innerText);
 check('说明书顶部已无「忘记后台密码」', !helpText.includes('忘记后台密码'));
-check('说明书正文仍有 9.2 忘了后台密码 一节', helpText.includes('忘了后台密码'));
+check('说明书解释了忘记密码后如何处理备份', /忘记密码|忘了后台密码/.test(helpText) && /备份时的密码/.test(helpText));
 await shot('ui4-6-help');
 
 console.log(`\n合计 ${pass} 通过 / ${fail} 失败`);

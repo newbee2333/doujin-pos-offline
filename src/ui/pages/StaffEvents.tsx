@@ -32,7 +32,8 @@ import AssetEditor from '../AssetEditor';
 import EventForm from '../EventForm';
 import { AdjustStockModal } from '../AdjustStockModal';
 import ReopenEventDialog from '../ReopenEventDialog';
-import { AssetImage, ErrorBox, InfoDot, Spinner, useAsync } from '../components';
+import { Icon } from '../Icon';
+import { AssetImage, ConfirmDialog, Modal, ErrorBox, InfoDot, Spinner, useAsync } from '../components';
 import { CategoryManagerModal } from '../CategoryManager';
 import AddProductsModal from './AddProductsModal';
 import PromotionSettings from '../PromotionSettings';
@@ -52,6 +53,7 @@ export default function StaffEventsPage() {
   const closeForm = () => setParams({}, { replace: true });
 
   async function selectEvent(id: string) {
+    if (useApp.getState().cart.length && !window.confirm('切换展会会清空当前购物车，确定切换？')) return;
     setSwitching(true);
     try {
       await setCurrentEventId(id);
@@ -64,8 +66,8 @@ export default function StaffEventsPage() {
   }
 
   return (
-    <div className="page">
-      <div className="row">
+    <div className="page events-page">
+      <div className="page-head">
         <h1 style={{ margin: 0 }}>展会配置</h1>
         <span className="spacer" />
         <select
@@ -73,7 +75,7 @@ export default function StaffEventsPage() {
           aria-label="切换展会"
           disabled={switching || !events.data?.length}
           onChange={e => void selectEvent(e.target.value)}
-          style={{ maxWidth: 260 }}
+          className="event-switch"
         >
           <option value="" disabled>选择展会</option>
           {events.data?.map((e) => (
@@ -87,7 +89,7 @@ export default function StaffEventsPage() {
           disabled={switching}
           onClick={() => setParams({ new: '1' }, { replace: true })}
         >
-          新建展会
+          <Icon name="plus" size={18} />新建展会
         </button>
       </div>
 
@@ -143,6 +145,21 @@ function EventDetail({
   const sales = useAsync(() => getVariantSales(eventId), [eventId, configs.data]);
   const [ready, setReady] = useState<string[] | null>(null);
   const [stockTarget, setStockTarget] = useState<{ variantId: string; name: string } | null>(null);
+  const [action, setAction] = useState<'copy' | 'delete' | 'more' | 'close' | null>(null);
+  const [copyName, setCopyName] = useState('');
+  const [params] = useSearchParams();
+  const target = params.get('section');
+  function jump(section: string) {
+    const el = document.getElementById(section);
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView({ block: 'start' });
+  }
+  const sectionsReady = !!event.data && !!configs.data;
+  useEffect(() => {
+    if (!target || !sectionsReady || !['roster', 'payment', 'offers'].includes(target)) return;
+    const frame = requestAnimationFrame(() => jump(target));
+    return () => cancelAnimationFrame(frame);
+  }, [target, sectionsReady]);
   const [reopening, setReopening] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -399,123 +416,119 @@ function EventDetail({
         bumpDataVersion();
         event.reload(); configs.reload(); onChanged(); setReady(null);
       }} /> : null}
-      <div className="card" style={{ marginTop: 12 }}>
-        <div className="row">
-          <h2 style={{ margin: 0 }}>{ev.name}</h2>
-          <span
-            className={`badge ${ev.status === 'active' ? 'ok' : ev.status === 'closed' ? 'danger' : ''}`}
-          >
-            {ev.status === 'active' ? '营业中' : ev.status === 'closed' ? '已收摊' : '准备中'}
-          </span>
-          <span className="spacer" />
-          <button disabled={busy} onClick={onEdit}>修改展会信息</button>
-          {ev.status === 'draft' ? (
-            <button
-              className="primary"
-              disabled={busy}
-              onClick={() => run(openEvent, '已开场')}
-            >
-              开场
-            </button>
-          ) : null}
-          {ev.status === 'active' ? (
-            <button
-              disabled={busy}
-              onClick={() => run(async () => closeEvent(eventId), '已收摊')}
-            >
-              收摊
-            </button>
-          ) : null}
-          {ev.status === 'closed' ? (
-            <button
-              disabled={busy}
-              onClick={() => setReopening(true)}
-            >
-              重新打开
-            </button>
-          ) : null}
-          <button
-            disabled={busy}
-            onClick={() => {
-              const n = window.prompt('新展会名称（复制商品、价格、优惠和收款方式，库存需重新填写）', `${ev.name}（副本）`);
-              if (n?.trim()) void run(async () => {
-                const id = await duplicateEvent(eventId, n.trim());
-                await setCurrentEventId(id);
-                setCurrentEvent(id);
-              }, '已切换到新展会，请填写本场库存');
-            }}
-          >
-            复制展会
+      {action === 'copy' && (
+        <Modal title="复制展会" onClose={busy ? undefined : () => setAction(null)}
+          actions={<>
+            <button disabled={busy} onClick={() => setAction(null)}>取消</button>
+            <button className="primary" disabled={busy || !copyName.trim()} onClick={() => run(async () => {
+              const id = await duplicateEvent(eventId, copyName.trim());
+              await setCurrentEventId(id);
+              setAction(null);
+              setCurrentEvent(id);
+            }, '已切换到新展会，请填写本场库存')}>复制并切换</button>
+          </>}>
+          <p>沿用「{ev.name}」的商品、价格、优惠和收款方式。新展会需要重新填写库存。</p>
+          <label className="field"><span>新展会名称</span>
+            <input autoFocus value={copyName} onChange={e => setCopyName(e.target.value)} />
+          </label>
+          <ErrorBox message={error} />
+        </Modal>
+      )}
+      {action === 'close' && (
+        <ConfirmDialog title={'确认「' + ev.name + '」收摊？'}
+          message="收摊后，顾客不能再下单。你可以在「报表与收摊」核对现金和结算。"
+          confirmText="确认收摊" busy={busy} onCancel={() => setAction(null)}
+          onConfirm={async () => {
+            await run(() => closeEvent(eventId), '已收摊');
+            setAction(null);
+          }} />
+      )}
+      {action === 'delete' && (
+        <ConfirmDialog title={'删除展会「' + ev.name + '」？'} message="本场设置会被删除，商品仍保留在商品库。"
+          danger confirmText="删除展会" busy={busy} onCancel={() => setAction(null)}
+          onConfirm={async () => {
+            setBusy(true);
+            setError(null);
+            try {
+              await deleteDraftEvent(eventId);
+              setCurrentEvent(await resolveCurrentEventId());
+              bumpDataVersion();
+              showToast('已删除展会');
+              onChanged();
+            } catch (e) {
+              setError(errorMessage(e));
+            } finally {
+              setBusy(false);
+              setAction(null);
+            }
+          }} />
+      )}
+      {action === 'more' && (
+        <Modal title="管理展会" onClose={() => setAction(null)} className="event-more">
+          <h3>{ev.name}</h3>
+          <button className="desk-jump" onClick={() => { setAction(null); onEdit(); }}>
+            <Icon name="edit" />修改展会信息<Icon name="next" size={16} />
           </button>
-          <button
-            className="danger"
-            disabled={busy || ev.status !== 'draft'}
-            onClick={async () => {
-              if (!window.confirm(`删除展会「${ev.name}」？本场的配置将丢失，商品库不受影响。`)) return;
-              setBusy(true);
-              setError(null);
-              try {
-                await deleteDraftEvent(eventId);
-                setCurrentEvent(await resolveCurrentEventId());
-                bumpDataVersion();
-                showToast('已删除');
-                onChanged();
-              } catch (e) {
-                setError(errorMessage(e));
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            删除
+          <button className="desk-jump" onClick={() => {
+            setError(null); setCopyName(ev.name + '（副本）'); setAction('copy');
+          }}><Icon name="calendar" />复制展会<Icon name="next" size={16} /></button>
+          {ev.status === 'draft' &&
+            <button className="desk-jump cancel-order" onClick={() => setAction('delete')}>
+              <Icon name="trash" />删除展会<Icon name="next" size={16} />
+            </button>}
+        </Modal>
+      )}
+      <section className="event-identity" aria-label="展会信息">
+        <div>
+          <div className="row">
+            <h2>{ev.name}</h2>
+            <span className={'badge ' + (ev.status === 'active' ? 'ok' : '')}>
+              {ev.status === 'active' ? '营业中' : ev.status === 'closed' ? '已收摊' : '准备中'}
+            </span>
+          </div>
+          <p className="small muted">
+            {ev.booth_number && '摊位 ' + ev.booth_number + ' · '}
+            {ev.start_date && ev.start_date + (ev.end_date && ev.end_date !== ev.start_date ? ' 至 ' + ev.end_date : '') + ' · '}
+            {currency === 'CNY' ? '人民币' : '日元'}
+          </p>
+        </div>
+        <div className="row">
+          {ev.status === 'draft' && <button disabled={busy} onClick={refreshReady}>检查开场条件</button>}
+          {ev.status === 'draft' && <button className="primary" disabled={busy}
+            onClick={() => run(openEvent, '已开场')}><Icon name="stall" size={18} />开场</button>}
+          {ev.status === 'active' && <button disabled={busy} onClick={() => setAction('close')}>收摊</button>}
+          {ev.status === 'closed' && <button disabled={busy} onClick={() => setReopening(true)}>重新打开</button>}
+          <button aria-label="管理展会" title="管理展会" disabled={busy} onClick={() => setAction('more')}>
+            <Icon name="more" size={21} />
           </button>
         </div>
+      </section>
+      {ready && (ready.length ?
+        <div className="notice" role="alert">{ready.map(issue => <div key={issue}>{issue}</div>)}</div> :
+        <div className="notice ok" role="status">满足开场条件</div>)}
+      <ErrorBox message={error ?? configs.error ?? products.error ?? event.error} />
 
-        <p className="small muted" style={{ overflowWrap: 'anywhere' }}>
-          {ev.booth_number ? `摊位 ${ev.booth_number} · ` : ''}
-          {ev.start_date ? `${ev.start_date}${ev.end_date && ev.end_date !== ev.start_date ? ' 至 ' + ev.end_date : ''} · ` : ''}
-          {currency === 'CNY' ? '人民币' : '日元'}
-        </p>
-
-        <div className="row" style={{ marginTop: 10 }}>
-          <button className="small" onClick={refreshReady}>
-            检查开场条件
-          </button>
-          {ready ? (
-            ready.length ? (
-              <div className="notice" style={{ flex: 1 }}>
-                {ready.map(issue => <div key={issue}>{issue}</div>)}
-              </div>
-            ) : (
-              <div className="notice ok" style={{ flex: 1 }}>
-                满足开场条件
-              </div>
-            )
-          ) : null}
-        </div>
-        <ErrorBox message={error} />
-      </div>
-
-      <PromotionSettings key={currency} eventId={eventId} currency={currency} disabled={ev.status === 'closed'}/>
-      <div className="card">
-        <div className="row">
-          <h2 style={{ margin: 0 }}>参展商品</h2>
-          <span className="spacer" />
-          <button onClick={() => navigate('/preview')} title="不锁定后台，可切换屏幕尺寸">
-            菜单预览
-          </button>
+      <nav aria-label="展会配置分区" className="event-jumps">
+        <button onClick={() => jump('roster')}><Icon name="book" size={18} />参展商品 <b>{cfgRows.length}</b></button>
+        <button onClick={() => jump('payment')}><Icon name="cash" size={18} />收款方式 <b>{eventMethods.data?.length ?? 0}</b></button>
+        <button onClick={() => jump('offers')}><Icon name="coupon" size={18} />优惠活动</button>
+        <button onClick={() => navigate('/preview')}><Icon name="preview" size={18} />菜单预览</button>
+      </nav>
+      <section className="card roster-config" id="roster" tabIndex={-1}>
+        <div className="section-heading">
+          <h2>参展商品</h2>
           <button className="primary" onClick={() => setShowAdd(true)}>
-            + 添加商品
+            <Icon name="plus" size={18} />添加商品
           </button>
         </div>
-        <p className="tiny muted" style={{ marginTop: 6, marginBottom: 0 }}>
-          价格和库存会自动保存。上架后请勾选「游客可见」。
+        <p className="small muted roster-help">
+          价格和库存会自动保存。勾选「上架」和「游客可见」后，商品才会出现在菜单里。
         </p>
         {hiddenInMenu > 0 && <div className="notice row">
           <span>有 {hiddenInMenu} 个规格所在的分类已隐藏，顾客看不到。</span>
           <button className="small" onClick={() => setManagingCategories(true)}>分类管理</button>
         </div>}
-        <div className="row" style={{ marginTop: 10 }}>
+        <div className="row roster-filters">
           <select aria-label="按分类筛选" value={categoryFilter} onChange={e => { setCategoryFilter(e.target.value); setSelected(new Set()); }} style={{ maxWidth: 200 }}>
             <option value="">全部分类</option>
             {cats.data?.map((c) => (
@@ -602,12 +615,29 @@ function EventDetail({
           ) : null}
         </div>
 
-        {cfgRows.length > 0 && <div className="row" style={{ marginTop: 10 }}>
+        {cfgRows.length > 0 && <div className="row roster-search">
           <input type="search" aria-label="搜索参展商品" placeholder="搜本场商品、规格或编号" value={query}
             style={{ flex: '1 1 190px', maxWidth: 320 }} onChange={e => { setQuery(e.target.value); setSelected(new Set()); }} />
           <span className="small muted">显示 {visibleRows.length} / {cfgRows.length} 个规格</span>
           {(query || categoryFilter) && <button className="small ghost" onClick={() => { setCategoryFilter(''); setQuery(''); setSelected(new Set()); }}>清除筛选</button>}
         </div>}
+        {shownSelection.length ? (
+          <div className="row roster-batch">
+            <span className="small muted">已选 {shownSelection.length} / {visibleRows.length}</span>
+            <button onClick={() => void bulkEnabled(shownSelection, true, '批量上架')}>
+              批量上架
+            </button>
+            <button onClick={() => void bulkEnabled(shownSelection, false, '批量下架')}>
+              批量下架
+            </button>
+            <button onClick={() => void removeFromEvent(shownSelection)} title="移除本场价格和上架设置，保留库存记录">
+              批量移除本场
+            </button>
+            <button className="ghost" onClick={() => setSelected(new Set())}>
+              取消选择
+            </button>
+          </div>
+        ) : null}
         <div className="table-wrap event-roster" style={{ marginTop: 10 }}>
           <table>
             <thead>
@@ -911,38 +941,23 @@ function EventDetail({
           />
         ) : null}
 
-        {shownSelection.length ? (
-          <div className="row" style={{ marginTop: 8 }}>
-            <span className="small muted">已选 {shownSelection.length} / {visibleRows.length}</span>
-            <button onClick={() => void bulkEnabled(shownSelection, true, '批量上架')}>
-              批量上架
-            </button>
-            <button onClick={() => void bulkEnabled(shownSelection, false, '批量下架')}>
-              批量下架
-            </button>
-            <button onClick={() => void removeFromEvent(shownSelection)} title="移除本场价格和上架设置，保留库存记录">
-              批量移除本场
-            </button>
-            <button className="ghost" onClick={() => setSelected(new Set())}>
-              取消选择
-            </button>
-          </div>
-        ) : null}
-      </div>
-
-      <div className="card">
-        <h2>收款方式</h2>
+      </section>
+      <section className="card payment-config" id="payment" tabIndex={-1}>
+        <div className="section-heading">
+          <h2>收款方式</h2>
+          <button className="small ghost" onClick={() => jump('roster')}>返回参展商品</button>
+        </div>
         <p className="small muted">
-          勾选本场接受的收款方式。收款码和密码设置对所有展会生效。
+          只勾选本场要用的方式。更换收款码或修改密码验证设置，会影响所有展会。
         </p>
         <ErrorBox message={methods.error || eventMethods.error} />
-        <div className="col">
+        <div className="payment-rows">
           {methods.data?.map((m) => {
             const requirePin = pinFor[m.id] ?? m.confirm_requires_pin === 1;
             const on = methodOn[m.id] ?? (eventMethods.data ?? []).some((x) => x.id === m.id);
             return (
-              <div key={m.id} className="row" style={{ alignItems: 'flex-start' }}>
-                <label className="check" style={{ minWidth: 150 }}>
+              <div key={m.id} className={'row payment-row' + (on ? ' enabled' : '')}>
+                <label className="check payment-name">
                   <input
                     type="checkbox"
                     checked={on}
@@ -961,7 +976,7 @@ function EventDetail({
                       });
                     }}
                   />
-                  {m.name}
+                  <Icon name={m.type} size={19} />{m.name}
                   {m.type === 'qr_payment' && on && !m.qr_asset_id && <span className="badge warn">还缺收款码</span>}
                 </label>
                 <div className="col">
@@ -987,7 +1002,7 @@ function EventDetail({
                   {!requirePin && <span className="small notice warn">任何人都能在领货券上确认收款。</span>}
                 </div>
                 {m.type === 'qr_payment' ? (
-                  <div style={{ flex: 1, minWidth: 220 }}>
+                  <div className="method-qr">
                     <AssetEditor
                       label="收款码"
                       assetId={m.qr_asset_id}
@@ -1012,6 +1027,9 @@ function EventDetail({
             );
           })}
         </div>
+      </section>
+      <div id="offers" tabIndex={-1}>
+        <PromotionSettings key={currency} eventId={eventId} currency={currency} disabled={ev.status === 'closed'}/>
       </div>
 
       {managingCategories && <CategoryManagerModal categories={cats.data ?? []}

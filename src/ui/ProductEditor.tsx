@@ -311,7 +311,7 @@ export function ProductEditorModal({
       <div className="product-editor-content" ref={editorContent}>
         <section className="editor-section" id="product-basic">
           <h3>基本信息</h3>
-          {form.type !== 'gift' && <p className="tiny muted">默认价格可留空，参展时再定价。</p>}
+          {form.type !== 'gift' && <p className="small muted">默认价格可以留空，加入展会后再定价。</p>}
           <div className="grid cols-2">
           <Field label="名称">
             <input aria-required="true" data-error-field="name" aria-invalid={!!fieldErrors.name} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
@@ -336,6 +336,7 @@ export function ProductEditorModal({
               <option value="JPY">日元 / JPY</option>
             </select>
           </Field>
+          <div className="product-stock-type">
           <Field label="库存类型">
             <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as ProductType })}>
               {Object.entries(TYPE_LABEL).map(([k, v]) => (
@@ -345,11 +346,10 @@ export function ProductEditorModal({
               ))}
             </select>
           </Field>
+          <div className="small muted">{TYPE_HINT[form.type]}</div>
+          </div>
           </div>
         {/* 分类不决定扣库方式，保留提示防止把「套装」分类当成组合套装。 */}
-        <p className="tiny muted" style={{ marginTop: -4, marginBottom: 0 }}>
-          {TYPE_HINT[form.type]}
-        </p>
         {categoryIsBundleish ? (
           <div className="notice info">
             「套装」是菜单分类。要扣减单品库存，请把「库存类型」改成「组合套装」。
@@ -359,6 +359,7 @@ export function ProductEditorModal({
         </section>
         <section className="editor-section" id="product-art">
           <h3>图片与说明</h3>
+          <div className="product-editor-art">
         <AssetEditor
           label="封面图"
           assetId={coverId}
@@ -369,7 +370,7 @@ export function ProductEditorModal({
         <Field label="商品介绍">
           <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
         </Field>
-
+          </div>
         </section>
         <section className="editor-section" id="product-display">
           <h3>分类与展示</h3>

@@ -27,18 +27,20 @@ export default function AddProductsModal({
   notAdded,
   onClose,
   onAdded,
-  onCreateNew
+  onCreateNew,
+  eventName
 }: {
   eventId: string;
   notAdded: NotAddedItem[];
   onClose: () => void;
   onAdded: () => void;
   /** 转去「新增商品」：调用方负责关掉本弹窗并打开商品编辑器 */
-  onCreateNew: () => void;
+  onCreateNew?: () => void;
+  eventName?: string;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selected, setSelected] = useState<Set<string>>(() => new Set(eventName && notAdded.length === 1 ? [notAdded[0].id] : []));
 
   const [query, setQuery] = useState('');
   const visible = useMemo(() => {
@@ -66,7 +68,7 @@ export default function AddProductsModal({
 
   return (
     <Modal
-      title="添加商品到本场"
+      title={eventName ? '加入「' + eventName + '」' : '添加商品到本场'}
       onClose={busy ? undefined : onClose}
       actions={
         <>
@@ -85,13 +87,13 @@ export default function AddProductsModal({
           <>
             <div className="row">
               <p className="tiny muted" style={{ margin: 0, flex: 1, minWidth: 200 }}>
-                币种相同时沿用默认价，加入后可以修改。
+                加入后请在「展会配置」核对本场价格和库存。
               </p>
-              <button onClick={onCreateNew} disabled={busy}>
+              {onCreateNew && <button onClick={onCreateNew} disabled={busy}>
                 + 新增商品
-              </button>
+              </button>}
             </div>
-            <div className="row">
+            {(!eventName || notAdded.length > 1) && <div className="row">
               <input type="search" aria-label="搜索待加入商品" placeholder="搜商品、规格、分类或编号"
                 value={query} onChange={e => setQuery(e.target.value)} style={{ maxWidth: 300 }} />
               <button className="small" disabled={busy || selectedHere === visible.length}
@@ -104,7 +106,7 @@ export default function AddProductsModal({
               <span className="small muted">已选 {selected.size} / {notAdded.length}
                 {selected.size > selectedHere ? `，其中 ${selected.size - selectedHere} 个不在当前结果中` : ''}
               </span>
-            </div>
+            </div>}
             <div className="table-wrap join-roster" style={{ maxHeight: '40vh' }}>
               <table>
                 <thead>
@@ -160,9 +162,9 @@ export default function AddProductsModal({
               没有可添加的商品，请新建商品或切换分类。
             </div>
             <div className="row">
-              <button className="primary" onClick={onCreateNew} disabled={busy}>
+              {onCreateNew && <button className="primary" onClick={onCreateNew} disabled={busy}>
                 新建并加入本场
-              </button>
+              </button>}
             </div>
           </div>
         )}

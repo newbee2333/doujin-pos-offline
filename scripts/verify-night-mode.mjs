@@ -32,7 +32,7 @@ async function assertContrast(page, label) {
     }).filter(pair => pair.contrast < 4.5);
     // Check actual selected/hovered buttons as well as tokens: selectors can
     // accidentally replace a filled button's background while keeping white text.
-    for (const el of document.querySelectorAll('button.primary, .chip.active, .add-btn, .pos-add, .seg-item.active, .pick-btn.on, .cart-bar button, .toast button')) {
+    for (const el of document.querySelectorAll('button.primary, .chip.active, .add-btn, .seg-item.active, .pick-btn.on, .cart-bar button, .toast button')) {
       if (el.disabled || !el.getClientRects().length || !el.textContent.trim()) continue;
       const fg = rgb(getComputedStyle(el).color);
       let ancestor = el, bg;
@@ -180,18 +180,18 @@ try {
       await screenshot(page, `test-results/night-${path.split('/').pop()}-${suffix}.png`);
     }
 
-    await page.getByRole('button', { name: '进入游客菜单', exact: true }).click();
+    await page.getByRole('link', { name: '进入游客菜单', exact: true }).click();
     const menu = page.locator('.kiosk-menu');
     await menu.locator('.menu-card').first().waitFor();
     assert.ok(dark(await color(menu.locator('.kiosk-hero'))));
     assert.ok(await menu.locator('.menu-card').first().isVisible());
     assert.equal(await menu.locator('.thumb').first().evaluate(el => getComputedStyle(el).filter), 'none', 'cover art is not inverted');
-    await menu.locator('.add-btn').first().tap();
-    await menu.locator('.add-btn').first().tap();
+    await menu.getByRole('button', { name: '加入购物车：春日来信 · 插画集', exact: true }).tap();
+    await menu.locator('.menu-grid').getByRole('button', { name: '增加春日来信 · 插画集的数量', exact: true }).tap();
     const cart = menu.locator('.kiosk-side-cart');
-    assert.ok(dark(await color(cart.locator('.side-cart-footer'))));
+    assert.ok(dark(await color(cart)));
     await cart.getByRole('button', { name: /^增加.*数量$/ }).first().tap();
-    assert.equal(await cart.locator('.side-cart-count').innerText(), '3 件');
+    await cart.locator('.side-cart-total').getByText('¥75', { exact: true }).waitFor();
     await screenshot(page, `test-results/night-menu-${suffix}.png`);
     for (const size of [{ width: 1024, height: 768 }, { width: 820, height: 1180 }, { width: 390, height: 844 }]) {
       await page.setViewportSize(size);
@@ -199,14 +199,13 @@ try {
       await screenshot(page, `test-results/night-menu-${size.width}-${suffix}.png`);
     }
     await page.setViewportSize({ width: 1180, height: 820 });
-    await cart.getByRole('button', { name: '去结算', exact: true }).tap();
-    const submit = page.getByRole('button', { name: /^提交订单/ });
+    const submit = cart.locator('.submit-order');
     assert.equal(await submit.isDisabled(), true);
     const disabledColor = await color(submit);
     await page.getByRole('button', { name: '扫码测试', exact: true }).tap();
     assert.equal(await submit.isEnabled(), true);
     await submit.hover();
-    await page.waitForFunction(disabled => getComputedStyle(document.querySelector('.kiosk-action-bar .primary')).backgroundColor !== disabled, disabledColor);
+    await page.waitForFunction(disabled => getComputedStyle(document.querySelector('.submit-order')).backgroundColor !== disabled, disabledColor);
     await assertContrast(page, 'checkout palette');
     await screenshot(page, `test-results/night-checkout-${suffix}.png`);
     await ctx.setOffline(true);

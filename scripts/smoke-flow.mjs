@@ -112,12 +112,8 @@ try {
   await page.waitForTimeout(700);
 
   // 启用本场现金收款和密码确认
-  const payCard = page.locator('div.card').filter({ hasText: '收款方式' }).last();
-  const cashRow = payCard.locator('div.row').filter({ hasText: '现金' }).first();
-  const boxes = cashRow.locator('input[type="checkbox"]');
-  const n = await boxes.count();
-  for (let i = 0; i < n; i++) await boxes.nth(i).check();
-  await page.waitForTimeout(700);
+  await page.getByRole('checkbox', { name: '现金', exact: true }).check();
+  await page.getByRole('checkbox', { name: '现金收款时验证密码' }).check();
 
   await page.getByRole('button', { name: '检查开场条件' }).click();
   await page.waitForTimeout(700);
@@ -140,14 +136,9 @@ try {
   if (await addBtn.count()) {
     await addBtn.click();
     await page.waitForTimeout(400);
-    if (await page.locator('.kiosk-side-cart').isVisible()) {
-      await page.locator('.kiosk-side-cart').getByRole('button', { name: '去结算', exact: true }).click();
-    } else {
-      await page.locator('.cart-bar button').first().click();
-      await page.waitForTimeout(900);
-      await page.getByRole('button', { name: '去结算' }).click();
-    }
-    await page.waitForTimeout(900);
+    const cart = page.getByRole('button', { name: '查看购物车' });
+    if (await cart.isVisible()) await cart.click();
+    await page.getByRole('button', { name: '现金', exact: true }).click();
     await page.getByRole('button', { name: /提交订单/ }).click();
     await page.waitForTimeout(1800);
     const orderText = await page.evaluate(() => (document.body.innerText || '').trim());
@@ -164,13 +155,18 @@ try {
   await gotoStaff('staff/pending');
   const cashInput = page.getByLabel('实收金额', { exact: true });
   const confirm = page.getByRole('button', { name: '确认已收款', exact: true });
+  await cashInput.waitFor();
+  if ((await cashInput.inputValue()) !== '' || !(await confirm.isDisabled())) throw new Error('未填实收时不应允许收款');
   await cashInput.fill('20.00');
-  await page.getByRole('status').filter({ hasText: /还差.*¥5\.00/ }).waitFor();
+  await page.getByRole('status').filter({ hasText: /还差.*¥5(?:\.00)?(?![\d.])/ }).waitFor();
   if (!await confirm.isDisabled()) throw new Error('收款不足时仍可确认');
   await page.getByRole('button', { name: '¥30', exact: true }).click();
-  await page.getByRole('status').filter({ hasText: /应找零.*¥5\.00/ }).waitFor();
+  await page.getByRole('status').filter({ hasText: /应找零.*¥5(?:\.00)?(?![\d.])/ }).waitFor();
   await confirm.click();
   await confirm.waitFor({ state: 'hidden' });
+  await page.getByText('应找零', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '已交货，完成' }).click();
+  await page.getByRole('heading', { name: '没有待付款的订单' }).waitFor();
   ok('收款不足时禁止确认，实收 30 元找零 5 元，确认后移出待付款');
 
   // 核对库存（10 - 1 = 9）
@@ -189,6 +185,7 @@ try {
   const closeBtn = page.getByRole('button', { name: '收摊', exact: true });
   if (await closeBtn.count()) {
     await closeBtn.click();
+    await page.getByRole('button', { name: '确认收摊', exact: true }).click();
     await page.waitForTimeout(1000);
   }
   if ((await page.evaluate(() => document.body.innerText)).includes('已收摊')) ok('收摊成功');

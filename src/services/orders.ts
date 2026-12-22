@@ -1046,7 +1046,13 @@ export async function listOrderSummaries(filter: OrderFilter = {}): Promise<Orde
 
 export interface OrderDetail {
   order: Order;
-  items: (OrderItem & { components: { component_variant_id: string; quantity_total: number; component_name_snapshot: string; sku_snapshot?: string | null }[] })[];
+  items: (OrderItem & {
+    cover_asset_id?: string | null;
+    components: {
+      component_variant_id: string; quantity_total: number; component_name_snapshot: string;
+      sku_snapshot?: string | null; cover_asset_id?: string | null;
+    }[];
+  })[];
   payment: Payment | null;
   refund: Refund | null;
   correction: { id: string; reason: string; created_at: string; returns: { component_variant_id: string; quantity_returned: number }[] } | null;
@@ -1056,9 +1062,20 @@ export interface OrderDetail {
 export async function getOrderDetail(orderId: string): Promise<OrderDetail | null> {
   const order = await ex().readOne<Order>('SELECT * FROM orders WHERE id = ?', [orderId]);
   if (!order) return null;
-  const items = await ex().read<OrderItem>('SELECT * FROM order_items WHERE order_id = ? ORDER BY rowid', [orderId]);
-  const comps = await ex().read<{ order_item_id: string; component_variant_id: string; quantity_total: number; component_name_snapshot: string }>(
-    'SELECT * FROM order_inventory_components WHERE order_item_id IN (SELECT id FROM order_items WHERE order_id = ?)',
+  // 封面只辅助认货。名称、规格和件数都取下单时的快照，改过名或已删除的商品不再配图。
+  const items = await ex().read<OrderItem & { cover_asset_id: string | null }>(
+    `SELECT i.*, CASE WHEN p.name = i.product_name_snapshot AND v.name = i.variant_name_snapshot
+                      THEN p.cover_asset_id END AS cover_asset_id
+     FROM order_items i LEFT JOIN product_variants v ON v.id = i.variant_id
+     LEFT JOIN products p ON p.id = v.product_id AND p.id = i.product_id
+     WHERE i.order_id = ? ORDER BY i.rowid`, [orderId]
+  );
+  const comps = await ex().read<OrderDetail['items'][number]['components'][number] & { order_item_id: string }>(
+    `SELECT c.*, CASE WHEN (p.name || '（' || v.name || '）') = c.component_name_snapshot
+                      THEN p.cover_asset_id END AS cover_asset_id
+     FROM order_inventory_components c LEFT JOIN product_variants v ON v.id = c.component_variant_id
+     LEFT JOIN products p ON p.id = v.product_id
+     WHERE c.order_item_id IN (SELECT id FROM order_items WHERE order_id = ?) ORDER BY c.rowid`,
     [orderId]
   );
   const byItem = new Map<string, typeof comps>();

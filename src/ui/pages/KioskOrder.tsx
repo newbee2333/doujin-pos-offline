@@ -1,18 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { formatMoney, minorToInput, parseAmountToMinor } from '../../domain/money';
+import { counterAmount, parseAmountToMinor } from '../../domain/money';
 import { newId } from '../../domain/ids';
 import { confirmPayment, getOrderDetail, voidOrder } from '../../services/orders';
-import { listPaymentMethods, getEventPaymentMethods } from '../../services/events';
-import { verifyPin } from '../../services/system';
+import { getEvent, listPaymentMethods, getEventPaymentMethods } from '../../services/events';
+import { getBoothName, verifyPin } from '../../services/system';
 import { errorMessage, useApp } from '../../store';
-import { ConfirmDialog, ErrorBox, PinPad, Spinner, useAsync } from '../components';
-import CashTenderControl, { checkTender } from '../CashTenderControl';
-import { QrPreview } from './KioskCheckout';
+import { ConfirmDialog, ErrorBox, Modal, PinPad, Spinner, useAsync } from '../components';
+import { checkTender } from '../CashTenderControl';
+import { Icon } from '../Icon';
+import { StallIdentity } from '../KioskCatalogHeader';
+import { boothCurrency, Collect, Collected, PayCode, methodInfo } from '../Collection';
 import { acknowledgeOrderPrice } from '../../services/order-pricing';
 import type { Order } from '../../domain/types';
 import PendingPriceEditor from '../PendingPriceEditor';
-import OrderItems, { orderUnits } from '../OrderItems';
+import { Amount, OrderPanel, packingPlan } from '../OrderItems';
 
 export default function KioskOrderPage() {
   const { id = '' } = useParams();
@@ -45,13 +47,17 @@ function CurrentTicket({ id }: { id: string }) {
 
   const [adjustOrder, setAdjustOrder] = useState<Order | null>(null);
   const [confirmVoid, setConfirmVoid] = useState(false);
-  const [pinMode, setPinMode] = useState(false);
+  const [pinMode, setPinMode] = useState<'handoff' | 'price' | { method: string } | null>(null);
   const [pinError, setPinError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [methodId, setMethodId] = useState<string>('');
   const [tendered, setTendered] = useState('');
-  const lastAutoKeyRef = useRef('');
+  const [staffMode, setStaffMode] = useState(false);
+  const [more, setMore] = useState(false);
+  const [allowNext, setAllowNext] = useState(false);
+  const pane = useRef<HTMLElement>(null);
+  const booth = useAsync(getBoothName, []);
 
   const detail = useAsync(() => getOrderDetail(id), [id]);
   const order = detail.data?.order;
@@ -65,12 +71,12 @@ function CurrentTicket({ id }: { id: string }) {
   const isPendingOrder = order?.status === 'pending_payment';
   const needsAcknowledgement = order && (order.customer_ack_version ?? 0) !== (order.pricing_version ?? 0);
   const priceBlocked = !!order?.pricing_editing || !!needsAcknowledgement || !!adjustOrder;
-  const ticketStatus = priceBlocked ? 'review' : order?.status;
+  // 刚收款时短暂防连点，避免第二下点掉找零和配货清单。
   useEffect(() => {
-    if (ticketStatus && ticketStatus !== 'pending_payment') {
-      document.querySelector('.kiosk-order')?.scrollIntoView({ block: 'start' });
-    }
-  }, [ticketStatus]);
+    if (order?.status !== 'completed') return;
+    const timer = window.setTimeout(() => setAllowNext(true), 550);
+    return () => window.clearTimeout(timer);
+  }, [order?.status]);
   useEffect(() => {
     if (!isPendingOrder || detail.loading || adjustOrder || busy) return;
     const timer = window.setTimeout(detail.reload, 1500);
@@ -79,10 +85,12 @@ function CurrentTicket({ id }: { id: string }) {
 
   // 验证只在这张券内生效，离开即结束当次交接。
   useEffect(() => () => {
-    useApp.getState().lockStaff();
-  }, []);
+    const state = useApp.getState();
+    if (state.currentOrderId === id) state.lockStaff();
+  }, [id]);
 
   const eventId = detail.data?.order.event_id;
+  const event = useAsync(() => eventId ? getEvent(eventId) : Promise.resolve(null), [eventId]);
   const methods = useAsync(
     () => (eventId ? getEventPaymentMethods(eventId) : Promise.resolve([])),
     [eventId]
@@ -96,25 +104,16 @@ function CurrentTicket({ id }: { id: string }) {
   const plannedMethod = planned ? allMethods.data?.find((x) => x.id === planned) : undefined;
   // 实际收款方式也要遵守自己的密码设置。零元发放始终由摊主解锁。
   const needsPin = order?.total_minor === 0 || plannedMethod?.confirm_requires_pin !== 0 || selectedMethod?.confirm_requires_pin !== 0;
-  const canManage = verified || !needsPin;
+  const canManage = staffMode && (verified || !needsPin) && !pinMode;
   const paused = priceBlocked || refreshing || !!detail.error;
 
-  // 仅在订单/定价版本/金额/支付方式变化时自动回填现金实收，不干扰用户退格清空重输
-  const autoKey =
-    order && !paused && selectedMethod?.type === 'cash' && order.total_minor > 0
-      ? `${order.id}:${order.pricing_version ?? 0}:${order.total_minor}:${selectedMethod.id}`
-      : '';
-  useEffect(() => {
-    if (!autoKey) {
-      lastAutoKeyRef.current = '';
-      if (order && order.total_minor === 0) setTendered('');
-      return;
-    }
-    if (lastAutoKeyRef.current !== autoKey && order) {
-      lastAutoKeyRef.current = autoKey;
-      setTendered(minorToInput(order.total_minor, order.currency));
-    }
-  }, [autoKey, order]);
+  useLayoutEffect(() => {
+    setTendered('');
+  }, [order?.pricing_version, order?.total_minor, selectedMethodId, staffMode]);
+  useLayoutEffect(() => {
+    pane.current?.scrollTo(0, 0);
+    document.querySelector('.kiosk-order')?.scrollTo(0, 0);
+  }, [order?.status, canManage, priceBlocked]);
 
   if (detail.loading && !order) {
     return (
@@ -139,20 +138,47 @@ function CurrentTicket({ id }: { id: string }) {
   const payment = detail.data?.payment;
   const items = detail.data?.items ?? [];
   const completed = order.status === 'completed';
-  const amountLabel = completed ? '订单金额' : !isPendingOrder ? '原订单金额'
-    : order.pricing_editing ? '原金额' : needsAcknowledgement ? '调整后'
-    : paused ? '订单金额' : isFree ? '无需付款' : '应付';
+  const status = completed ? isFree ? '已发放' : '已收款'
+    : order.status === 'voided' ? '已取消'
+    : order.status === 'refunded' ? '已退款'
+    : order.status === 'corrected' ? '已撤销'
+    : paused ? '核对中' : isFree ? '待发放' : '待付款';
   const canConfirm = canManage && !busy && !paused && (isFree || (!!selectedMethod && !cashInvalid));
-  // 仍按下单时的收款方式付款时，沿用订单里保存的名称、说明和收款码。
-  const changedMethod = !!methodId && methodId !== planned;
-  const methodName = changedMethod ? selectedMethod?.name : order.planned_method_name_snapshot;
-  const instruction = changedMethod ? selectedMethod?.instruction : order.planned_instruction_snapshot;
-  const qrId = changedMethod
-    ? selectedMethod?.type === 'qr_payment' ? selectedMethod.qr_asset_id : null
-    : order.planned_qr_asset_id;
-  const hasQrImage = !!qrId;
-  const showQr = isPendingOrder && !isFree && !paused && hasQrImage;
-  const simpleTicket = !isPendingOrder || (!canManage && !pinMode && !priceBlocked && !showQr);
+  const info = methodInfo(order, canManage ? selectedMethod : plannedMethod);
+  const qr = !paused && !pinMode && !isFree && info.type === 'qr_payment' && info.qrId;
+  const packing = completed || (canManage && isPendingOrder && !needsAcknowledgement);
+  const count = packing ? packingPlan(items)?.count : null;
+
+  function lockTicket() {
+    setVerified(false);
+    setStaffMode(false);
+    setMore(false);
+    setPinMode(null);
+    setConfirmVoid(false);
+    setMethodId('');
+    setTendered('');
+    setPinError(null);
+    setError(null);
+  }
+
+  function editPrice() {
+    if (verified && order) setAdjustOrder(order);
+    else setPinMode('price');
+  }
+
+  async function acknowledge() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await acknowledgeOrderPrice(id, order!.pricing_version ?? 0, 'kiosk');
+      lockTicket();
+      refreshAfterAction();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function doConfirm() {
     if (!canConfirm) return;
@@ -178,21 +204,24 @@ function CurrentTicket({ id }: { id: string }) {
   }
 
   async function doVoid() {
+    if (busy || !canManage || paused) return;
     setBusy(true);
     setError(null);
     try {
       await voidOrder(order!.id, '摊主核实未收款', newId());
-      setConfirmVoid(false);
+      useApp.getState().clearPacked(id);
       useApp.getState().bumpDataVersion();
       refreshAfterAction();
     } catch (e) {
       setError(errorMessage(e));
     } finally {
+      setConfirmVoid(false);
       setBusy(false);
     }
   }
 
   function finishAndReturn() {
+    if (!isPendingOrder) useApp.getState().clearPacked(id);
     clearCart();
     lockStaff();
     navigate('/kiosk', { replace: true });
@@ -200,226 +229,140 @@ function CurrentTicket({ id }: { id: string }) {
 
   return (
     <div className="kiosk kiosk-order">
-      <div className="kiosk-header">
-        <span className="title">领货券</span>
-      </div>
-
-      <div className={`content narrow kiosk-order-page${showQr ? ' has-qr' : simpleTicket ? ' simple-ticket' : ''}`}>
-        {isPendingOrder && priceBlocked && !adjustOrder && !refreshing && !detail.error && (
-          <div className="card ord-price-warning" role="alert">
-            <h2>{order.pricing_editing ? '摊主正在改价，请先别付款' : '请核对新金额'}</h2>
-            {!order.pricing_editing && <p>{isFree ? '本单无需付款，请核对商品。' : '如果已付款，请向摊主出示付款记录，别重复付款。'}</p>}
-            {!order.pricing_editing && (
-              <button
-                className="primary"
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    await acknowledgeOrderPrice(order.id, order.pricing_version ?? 0, 'kiosk');
-                    setTendered('');
-                    refreshAfterAction();
-                  } catch (e) {
-                    setError(errorMessage(e));
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                已核对 {formatMoney(order.total_minor, currency)}{!isFree && '，继续付款'}
-              </button>
-            )}
-          </div>
-        )}
-
-        <div
-          className={`card center ord-no ticket-card${
-            completed ? ' is-completed' : isPendingOrder ? '' : ' is-voided'
-          }`}
-        >
-          <div className="ticket-kicker" role="status">
-            {order.status === 'completed'
-              ? isFree ? '已发放 · 取货号' : '已收款 · 取货号'
-              : order.status === 'voided'
-                ? '已取消 · 取货号'
-                : order.status === 'refunded' ? '已退款 · 取货号'
-                : order.status === 'corrected' ? '已撤销 · 取货号'
-                : paused ? '核对中 · 取货号' : isFree ? '待发放 · 取货号' : '待付款 · 取货号'}
-          </div>
-          <div className="order-no">#{order.human_readable_number}</div>
-          <div className="ticket-divider" aria-hidden="true" />
-          <div className="big-price">
-            <span className="small">{amountLabel} </span>{formatMoney(order.total_minor, currency)}
-          </div>
-          {completed && payment && (
-            <div className="ticket-change">
-              <span className="badge">{payment.method_name_snapshot}</span>
-              {payment.tendered_minor != null && <>
-                <span>实收 {formatMoney(payment.tendered_minor, currency)}</span>
-                <strong>{payment.change_minor ? `应找零 ${formatMoney(payment.change_minor, currency)}` : '无需找零'}</strong>
-              </>}
-            </div>
-          )}
-          {isPendingOrder && !paused && !hasQrImage && !isFree && methodName ? (
-            <div className="ticket-method-line">
-              <span className="badge">{methodName}</span>
-              {instruction ? (
-                <span className="small muted">{instruction}</span>
-              ) : null}
-            </div>
-          ) : null}
-          {isPendingOrder && !priceBlocked && (
-            <div className="small muted" style={{ marginTop: 6 }}>
-              {detail.error ? '暂时无法核对订单，请先别付款。'
-                : refreshing ? '正在更新订单…'
-                : isFree ? '请向摊主出示领货券。'
-                : hasQrImage ? '请扫码付款，再让摊主确认到账。' : '请向摊主付款并出示领货券。'}
-            </div>
-          )}
+      <header className="handoff-top">
+        <StallIdentity name={booth.data?.trim() || event.data?.name || '领货券'} booth={event.data?.booth_number} />
+        <div className="ticket-number">
+          <span>取货号</span><strong className="order-no">#{order.human_readable_number}</strong>
+          <span role="status" className={'ticket-kicker' + (completed ? ' paid' : canManage || !isPendingOrder ? ' neutral' : '')}>{status}</span>
         </div>
-
-        {showQr ? (
-          <div className="card ord-qr">
-            <h2>{methodName ?? '付款'}</h2>
-            <QrPreview assetId={qrId ?? null} />
-            {instruction ? (
-              <p className="small muted">{instruction}</p>
-            ) : null}
-          </div>
-        ) : null}
-
-        <div className="card ord-items">
-          <div className="section-heading">
-            <h2>商品明细</h2>
-            <span className="small muted">{orderUnits(items)}</span>
-          </div>
-          <OrderItems order={order} items={items} />
-        </div>
-
-        <div className="ord-err">
-          <ErrorBox message={detail.error ?? error} />
-          {detail.error && <button onClick={detail.reload}>重新核对订单</button>}
-        </div>
-
-        {order.status === 'pending_payment' ? (
-          (!canManage || pinMode) ? (
-            <div className="card ord-staff ord-staff-sep">
-              {pinMode ? (
-                <PinPad
-                  hint="后台密码"
-                  error={pinError}
-                  onCancel={() => { setPinMode(false); setPinError(null); setMethodId(''); }}
-                  onSubmit={async (pin) => {
-                    if (await verifyPin(pin)) {
-                      setPinMode(false);
-                      setPinError(null);
-                      setVerified(true);
-                    } else setPinError('后台密码不正确');
-                  }}
-                />
-              ) : (
-                <button className="primary block" onClick={() => setPinMode(true)}>
-                  请摊主处理
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="card ord-staff ord-staff-sep">
-              <div className="row">
-                <h2>摊主处理</h2>
-                <span className="spacer" />
-                {verified && <button className="small ghost" disabled={busy} onClick={() => {
-                  setVerified(false);
-                  setPinError(null);
-                  setMethodId('');
-                  setTendered(plannedMethod?.type === 'cash' ? minorToInput(order.total_minor, currency) : '');
-                  lastAutoKeyRef.current = '';
-                }}>收起并锁定</button>}
-                <button
-                  className="small"
-                  disabled={busy || refreshing || !!detail.error || (needsAcknowledgement && !order.pricing_editing)}
-                  onClick={() => {
-                    if (verified) setAdjustOrder(order);
-                    else setPinMode(true);
-                  }}
-                >
-                  {order.pricing_editing ? '继续调价' : '改应收'}
-                </button>
-              </div>
-              {adjustOrder?.id === order.id && (
-                <PendingPriceEditor
-                  order={adjustOrder}
-                  onClose={() => {
-                    setAdjustOrder(null);
-                    refreshAfterAction();
-                  }}
-                  onDone={() => {
-                    setAdjustOrder(null);
-                    setTendered('');
-                    refreshAfterAction();
-                  }}
-                />
-              )}
-              {order.total_minor > 0 ? (
-                <div className="col">
-                  <label className="field">
-                    <span>实际收款方式</span>
-                    <select value={selectedMethodId} disabled={busy || paused} onChange={e => {
-                      const next = e.target.value;
-                      setError(null);
-                      setMethodId(next);
-                      if (!verified && allMethods.data?.find(m => m.id === next)?.confirm_requires_pin !== 0) setPinMode(true);
-                    }}>
-                      {!selectedMethodId && <option value="">请选择实际收款方式</option>}
-                      {planned && !(methods.data ?? []).some((m) => m.id === planned) ? (
-                        <option value={planned}>
-                          {order.planned_method_name_snapshot ?? '下单时的付款方式'}（已停用）
-                        </option>
-                      ) : null}
-                      {(methods.data ?? []).map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {selectedMethod?.type === 'cash' ? (
-                    <CashTenderControl
-                      totalMinor={order.total_minor}
-                      currency={currency}
-                      value={tendered}
-                      disabled={busy || paused}
-                      onChange={(next) => { setError(null); setTendered(next); }}
-                    />
-                  ) : null}
-                </div>
-              ) : null}
-
-              <ErrorBox message={methods.error ?? allMethods.error} />
-              <div className="ticket-actions">
-                <button className="primary" onClick={doConfirm} disabled={!canConfirm}>
-                  {busy ? <span className="spinner" /> : null}
-                  {order.total_minor > 0 ? '确认已收款' : '确认发放'}
-                </button>
-                <button className="danger" onClick={() => setConfirmVoid(true)} disabled={busy}>
-                  取消订单
-                </button>
-                <button onClick={finishAndReturn} disabled={busy}>
-                  挂起，接待下一位
-                </button>
-              </div>
-            </div>
-          )
-        ) : null}
-
-        {order.status !== 'pending_payment' ? (
-          <button className="primary block ord-staff" style={{ minHeight: 54 }} onClick={finishAndReturn}>
-            {order.status === 'completed' ? '完成并返回菜单' : '返回游客菜单'}
+        {canManage && isPendingOrder && (
+          <button className="lock-ticket" disabled={busy || !!adjustOrder} onClick={lockTicket}>
+            <Icon name="lock" size={17} />锁定
           </button>
-        ) : null}
+        )}
+      </header>
+
+      <div className={'handoff-body' + (packing ? ' with-packing' : '')}>
+        <OrderPanel order={order} items={items} staff={packing} />
+        <section className="handoff-counter" ref={pane} aria-label={isPendingOrder ? '核对收款' : '订单结果'}>
+          {isPendingOrder ? (
+            detail.error || refreshing || priceBlocked ? <>
+              <div className="ticket-prompt price-warning" role="status">
+                <h2>{detail.error ? '暂时无法核对订单' : refreshing ? '正在更新订单…'
+                  : order.pricing_editing || adjustOrder ? '摊主正在改价，请先别付款' : '请核对新金额'}</h2>
+                {!detail.error && !refreshing && !order.pricing_editing && !adjustOrder &&
+                  <p>{isFree ? '本单无需付款，请核对商品。' : '如果已经付款，请给摊主看付款记录。'}</p>}
+                {!refreshing && <div className="pay-stub">
+                  <strong>{needsAcknowledgement && !order.pricing_editing ? '调整后' : '原金额'} · {boothCurrency(order)}</strong>
+                  <Amount minor={order.total_minor} currency={currency} />
+                </div>}
+              </div>
+              {detail.error ? <button onClick={detail.reload}>重新核对订单</button> : !refreshing && !adjustOrder && (
+                order.pricing_editing
+                  ? <button className="primary ticket-go" disabled={busy} onClick={editPrice}>继续调价</button>
+                  : <button className="primary ticket-go" disabled={busy} onClick={acknowledge}>
+                    已核对 {counterAmount(order.total_minor, currency)}{!isFree && '，继续付款'}
+                  </button>
+              )}
+            </> : canManage ? <>
+              <Collect order={order} methods={methods.data ?? []} selected={selectedMethod}
+                changeMethod={next => {
+                  setError(null);
+                  if (!verified && allMethods.data?.find(m => m.id === next)?.confirm_requires_pin !== 0) {
+                    setPinMode({ method: next });
+                  } else setMethodId(next);
+                }}
+                tendered={tendered} onTender={value => { setError(null); setTendered(value); }}
+                disabled={busy} onEdit={editPrice} showCode />
+              <div className="counter-actions">
+                <ErrorBox message={methods.error ?? allMethods.error ?? error} />
+                <button className="primary ticket-go staff-go" disabled={!canConfirm} onClick={doConfirm}>
+                  {busy && <span className="spinner" />}{isFree ? '确认已发放' : '确认已收款'}
+                </button>
+                <div className="handoff-secondary">
+                  <button className="hold-btn" disabled={busy} onClick={finishAndReturn}>
+                    <Icon name="pause" size={19} />挂起，接待下一位
+                  </button>
+                  <button disabled={busy} onClick={() => setMore(true)} aria-haspopup="dialog">
+                    <Icon name="more" />更多
+                  </button>
+                </div>
+              </div>
+            </> : <>
+              <div className={'ticket-prompt' + (qr ? ' with-code' : '')}>
+                <h2>{qr ? '扫码付款后，请把平板交给摊主' : '请把平板交给摊主'}</h2>
+                <p>{isFree ? '本单无需付款' : qr ? '请让摊主核对到账金额' :
+                  info.type === 'cash' ? '请准备好现金' : '请向摊主付款'}</p>
+                <div className="pay-stub">
+                  <strong>{isFree ? '订单金额' : '应付金额'} · {boothCurrency(order)}</strong>
+                  <Amount minor={order.total_minor} currency={currency} />
+                  {!isFree && info.name && <div className="stub-method">
+                    <Icon name={info.type || 'other'} />{info.name}
+                  </div>}
+                </div>
+                {qr && <PayCode key={qr} assetId={qr} />}
+                {!isFree && info.instruction && <p className="pay-instruction">{info.instruction}</p>}
+              </div>
+              <button className="primary ticket-go" disabled={busy || !!pinMode || allMethods.loading}
+                onClick={() => needsPin ? setPinMode('handoff') : setStaffMode(true)}>
+                <Icon name={needsPin ? 'lock' : 'arrow'} size={18} />摊主接手
+              </button>
+            </>
+          ) : completed ? <>
+            <Collected order={order} payment={payment} />
+            <div className="counter-actions">
+              <p>{count ? '请核对 ' + count + ' 件商品后交给顾客。' : '请核对商品后交给顾客。'}</p>
+              <button className="primary ticket-go staff-go" disabled={!allowNext} onClick={finishAndReturn}>
+                已交货，下一位<Icon name="arrow" />
+              </button>
+            </div>
+          </> : <>
+            <div className="ticket-prompt">
+              <h2>订单{status}</h2>
+              <p>取货号 #{order.human_readable_number}</p>
+            </div>
+            <button className="primary ticket-go" onClick={finishAndReturn}>返回游客菜单</button>
+          </>}
+          {(!canManage || paused) && <ErrorBox message={detail.error ?? error} />}
+        </section>
       </div>
 
-      {confirmVoid ? (
+      {pinMode && isPendingOrder && <Modal title={pinMode === 'price' ? '确认改价权限' : typeof pinMode === 'object' ? '切换收款方式' : '摊主接手'} className="handoff-unlock">
+        <PinPad hint="请输入后台密码" error={pinError}
+          onCancel={() => {
+            setPinMode(null);
+            setPinError(null);
+          }}
+          onSubmit={async pin => {
+            if (!await verifyPin(pin)) return setPinError('后台密码不正确');
+            setPinMode(null);
+            setPinError(null);
+            setVerified(true);
+            setStaffMode(true);
+            if (pinMode === 'price') setAdjustOrder(order);
+            else if (typeof pinMode === 'object') setMethodId(pinMode.method);
+          }} />
+      </Modal>}
+      {adjustOrder?.id === order.id && (
+        <PendingPriceEditor order={adjustOrder}
+          onClose={() => {
+            setAdjustOrder(null);
+            refreshAfterAction();
+          }}
+          onDone={() => {
+            setAdjustOrder(null);
+            lockTicket();
+            refreshAfterAction();
+          }} />
+      )}
+      {more && canManage && isPendingOrder && !paused && <Modal title={'取货号 #' + order.human_readable_number}
+        onClose={() => setMore(false)} className="ticket-more">
+        <p>挂起后会继续为顾客留货。要接着收款，请到后台打开「待付款」。</p>
+        <button className="block" onClick={finishAndReturn}><Icon name="pause" />挂起，接待下一位</button>
+        <button className="danger block" onClick={() => { setMore(false); setConfirmVoid(true); }}>取消订单</button>
+      </Modal>}
+
+      {confirmVoid && canManage && isPendingOrder && !paused ? (
         <ConfirmDialog
           title={`取消订单 #${order.human_readable_number}？`}
           message={isFree ? '请先确认还没发放。取消后，预留的商品会放回库存。' : '请先确认没有收到钱。取消后，预留的商品会放回库存。'}

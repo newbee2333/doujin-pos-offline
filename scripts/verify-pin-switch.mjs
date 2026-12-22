@@ -26,46 +26,53 @@ try {
 
   async function submit(payment = '现金') {
     await page.locator('.add-btn').first().click();
-    await button('去结算').first().click();
     await button(payment).click();
     await button(/提交订单/).click();
     await page.waitForURL('**/kiosk/order/*');
   }
-  await button('进入游客菜单').click();
+  await page.getByRole('link', { name: '进入游客菜单', exact: true }).click();
   await submit();
-  const method = page.getByLabel('实际收款方式');
+  await button('摊主接手').click();
+  const method = page.getByRole('group', { name: '实际收款方式' });
+  const tender = page.getByLabel('实收金额', { exact: true });
+  const image = page.getByRole('img', { name: '收款二维码' });
   await method.waitFor();
+  assert.ok(await button('确认已收款').isDisabled());
+  await tender.fill('25');
   assert.ok(await button('确认已收款').isEnabled());
-  await method.selectOption({ label: '其他' });
+  await button('微信支付', method).click();
   await page.locator('.pin-keys').waitFor();
   assert.equal(await button('确认已收款').count(), 0);
+  assert.equal(await image.count(), 0);
   await button('返回', page.locator('.pin-actions')).click();
-  assert.equal(await method.locator('option:checked').innerText(), '现金');
-  await method.selectOption({ label: '其他' });
+  assert.equal(await button('现金', method).getAttribute('aria-pressed'), 'true');
+  assert.equal(await tender.inputValue(), '25');
+  await button('其他', method).click();
   await pin();
-  assert.equal(await method.locator('option:checked').innerText(), '其他');
+  await button('其他', method).waitFor();
+  assert.equal(await button('其他', method).getAttribute('aria-pressed'), 'true');
   await button('确认已收款').click();
   await page.getByRole('status').filter({ hasText: '已收款' }).waitFor();
-  await button('完成并返回菜单').click();
+  await button('已交货，下一位').click();
 
   await submit('微信支付');
-  const image = page.getByRole('img', { name: '收款二维码' });
   await image.waitFor();
-  await button('请摊主处理').click();
+  await button('摊主接手').click();
   await pin();
-  await method.selectOption({ label: '现金' });
+  await button('现金', method).click();
   await image.waitFor({ state: 'hidden' });
-  await page.getByLabel('实收金额', { exact: true }).waitFor();
-  await method.selectOption({ label: '微信支付' });
+  await tender.waitFor();
+  assert.equal(await tender.inputValue(), '');
+  await button('微信支付', method).click();
   await image.waitFor();
   await button('挂起，接待下一位').click();
 
   await page.goto(base + 'staff/events');
   await pin();
   await cashPin.check();
-  await button('进入游客菜单').click();
+  await page.getByRole('link', { name: '进入游客菜单', exact: true }).click();
   await submit();
-  await button('请摊主处理').click();
+  await button('摊主接手').click();
   assert.equal(await button('确认已收款').count(), 0);
   await pin();
   await button('确认已收款').waitFor();

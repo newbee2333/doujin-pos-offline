@@ -15,10 +15,10 @@ export default function KioskMenuPage() {
   const { event, menu } = shop;
   const layout = useAsync(getLandscapeCartEnabled, []);
 
-  if (menu.loading || layout.loading) {
+  if ((menu.loading && !event) || layout.loading) {
     return <div className="center-page"><Spinner label="正在打开菜单…" /></div>;
   }
-  if (menu.error || layout.error || !event || event.status !== 'active') {
+  if ((!event && menu.error) || layout.error || !event || event.status !== 'active') {
     return (
       <div className="center-page">
         <div className="card">

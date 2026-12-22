@@ -30,7 +30,7 @@ export function OfflineSettings() {
   }, [hash]);
   if (import.meta.env.DEV) return null;
   return (
-    <div id="offline" className="card" ref={section}>
+    <div id="offline" className="card" tabIndex={-1} ref={section}>
       <div className="row">
         <h2 style={{ margin: 0 }}>离线使用和更新</h2>
         <span className={`badge ${status === 'ready' ? 'ok' : 'warn'}`}>{labels[status]}</span>

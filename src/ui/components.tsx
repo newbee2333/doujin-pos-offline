@@ -4,6 +4,7 @@ import { formatMoney } from '../domain/money';
 import type { Currency } from '../domain/types';
 import { getAsset } from '../services/catalog';
 import { errorMessage, useApp } from '../store';
+import { Icon } from './Icon';
 import { CategoryPlaceholder } from './CategoryPlaceholder';
 
 /* --------------------------------------------------------------- 异步数据 */
@@ -39,9 +40,9 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): {
 /* --------------------------------------------------------------- 资源图片 */
 
 export function useAssetUrl(assetId: string | null | undefined): string | null {
-  const [url, setUrl] = useState<string | null>(null);
+  const [asset, setAsset] = useState<{ id: string; url: string } | null>(null);
   useEffect(() => {
-    setUrl(null);
+    setAsset(null);
     if (!assetId) return;
     let objectUrl: string | null = null;
     let cancelled = false;
@@ -49,23 +50,24 @@ export function useAssetUrl(assetId: string | null | undefined): string | null {
       .then((row) => {
         if (cancelled) return;
         if (!row) {
-          setUrl(null);
+          setAsset(null);
           return;
         }
         const bytes = row.blob;
         const blob = new Blob([bytes as unknown as BlobPart], { type: row.mime_type || 'application/octet-stream' });
         objectUrl = URL.createObjectURL(blob);
-        setUrl(objectUrl);
+        setAsset({ id: assetId, url: objectUrl });
       })
       .catch(() => {
-        if (!cancelled) setUrl(null);
+        if (!cancelled) setAsset(null);
       });
     return () => {
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [assetId]);
-  return url;
+  // 换收款码时，下一帧也不能短暂显示旧码。
+  return asset && asset.id === assetId ? asset.url : null;
 }
 
 export function AssetImage({
@@ -339,7 +341,7 @@ export function QtyStepper({
   return (
     <span className="qty">
       <button type="button" aria-label={label ? `减少${label}的数量` : '减少数量'} className="small" onClick={() => onChange(Math.max(min, value - 1))} disabled={value <= min}>
-        −
+        <Icon name="minus" size={18} />
       </button>
       <span className="value">{value}</span>
       <button
@@ -349,7 +351,7 @@ export function QtyStepper({
         onClick={() => onChange(value + 1)}
         disabled={max != null && value >= max}
       >
-        +
+        <Icon name="plus" size={19} />
       </button>
     </span>
   );

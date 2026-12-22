@@ -43,12 +43,8 @@ export function minorToInput(minor: number, currency: Currency): string {
 /**
  * 只格式化数字部分（带 ¥ 符号），不带币种代码。
  *
- * 给「币种在同一个页面上已经显著写过一次」的地方用 —— 目前只有游客菜单卡片：
- * 一屏六张卡各重复一遍 CNY 是纯噪音，而卡片上又要塞下「金额 + 加购按钮」一行，
- * 那 30px 就是压垮它的最后一根稻草。菜单页顶部写明币种，卡片只留 ¥120.00。
- *
- * ⚠️ 除此之外一律用 formatMoney —— ¥ 同时是人民币和日元的符号，
- * 单看一个 ¥120.00 分不出是哪一种。
+ * 同一张菜单、领货券或同一组报表已标明币种时共用。人民币保留两位小数。
+ * 独立显示的金额用 formatMoney，避免混淆人民币和日元。
  */
 export function formatAmountOnly(minor: number, currency: Currency): string {
   const symbol = '¥';
@@ -56,6 +52,11 @@ export function formatAmountOnly(minor: number, currency: Currency): string {
   const abs = Math.abs(minor);
   if (currency === 'JPY') return `${sign}${symbol}${groupDigits(abs)}`;
   return `${sign}${symbol}${groupDigits(Math.floor(abs / 100))}.${String(abs % 100).padStart(2, '0')}`;
+}
+
+/** 同一块菜单或领货券的标题处标明币种，明细可省略整元末尾的 .00。 */
+export function counterAmount(minor: number, currency: Currency): string {
+  return formatAmountOnly(minor, currency).replace(/\.00$/, '');
 }
 
 /** 展示用金额。必须显示币种，不能只显示 ¥。 */

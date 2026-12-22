@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { initializeStock, listStockHistory, listStockOverview, needsStock, reconcile, TX_TYPE_LABEL, type StockOverview } from '../../services/inventory';
 import { errorMessage, useApp } from '../../store';
-import { ErrorBox, Field, Modal, Spinner, useAsync } from '../components';
+import { DeskSearch, Filters, NoEvent } from '../Workspace';
+import { Icon } from '../Icon';
+import { AssetImage, ErrorBox, Field, Modal, Spinner, useAsync } from '../components';
 import { AdjustStockModal, type AdjustKind } from '../AdjustStockModal';
 
 function itemName(row: { product_name: string; variant_name: string }) {
@@ -18,21 +20,29 @@ export default function StaffInventoryPage() {
   const eventId = useApp(s => s.currentEventId);
   const showToast = useApp(s => s.showToast);
   const [params, setParams] = useSearchParams();
-  const lowOnly = params.has('low');
-  const [query, setQuery] = useState('');
+  const filter = params.has('low') ? 'low' : params.get('state') ?? '';
+  const [query, setQuery] = useState(() => params.get('q') ?? '');
   const [adjust, setAdjust] = useState<AdjustTarget | null>(null);
   const [problems, setProblems] = useState<string[] | null>(null);
-  const [showTx, setShowTx] = useState(false);
+  const [history, setHistory] = useState<StockOverview | 'all' | null>(null);
   const [version, setVersion] = useState(0);
   const inventory = useAsync(() => eventId ? listStockOverview(eventId) : Promise.resolve([]), [eventId, version]);
 
-  if (!eventId) return <ErrorBox message="请先选择展会" />;
+  if (!eventId) return <NoEvent />;
   if (inventory.loading && !inventory.data) return <div className="center-page"><Spinner label="读取库存…" /></div>;
   if (inventory.error) return <ErrorBox message={inventory.error} />;
 
   const needle = query.trim().toLowerCase();
   const all = inventory.data ?? [];
-  const rows = all.filter(c => (!lowOnly || needsStock(c)) &&
+  function match(c: StockOverview, id: string) {
+    if (id === 'low') return needsStock(c);
+    if (id === 'sold') return c.physical_stock != null && c.physical_stock <= (c.reserved_stock ?? 0);
+    if (id === 'reserved') return (c.reserved_stock ?? 0) > 0;
+    if (id === 'unset') return c.physical_stock == null;
+    return true;
+  }
+  const groups: [string, string][] = [['', '全部'], ['low', '库存提醒'], ['sold', '售罄'], ['reserved', '已预留'], ['unset', '未填库存']];
+  const rows = all.filter(c => match(c, filter) &&
     (!needle || [c.product_name, c.short_name, c.variant_name, c.sku, c.bundles].some(v => v?.toLowerCase().includes(needle))));
   function refresh() {
     setAdjust(null);
@@ -41,17 +51,18 @@ export default function StaffInventoryPage() {
   }
 
   return (
-    <div className="page">
-      <div className="row">
+    <div className="page stock-page">
+      <div className="page-head">
         <h1 style={{ margin: 0 }}>库存与流水</h1>
         <span className="spacer" />
+        <button onClick={() => setHistory('all')}><Icon name="clock" size={18} />查看库存流水</button>
         <button onClick={async () => {
           try {
             setProblems(await reconcile(eventId));
           } catch (e) {
             showToast(errorMessage(e));
           }
-        }}>对账</button>
+        }}><Icon name="checked" size={18} />对账</button>
       </div>
       {problems && (problems.length ? (
         <div className="notice danger" role="alert" style={{ marginTop: 10 }}>
@@ -61,20 +72,18 @@ export default function StaffInventoryPage() {
         <div className="notice ok" role="status" style={{ marginTop: 10 }}>库存和出入库记录相符，预留件数也与待付款订单一致。</div>
       ))}
 
-      <div className="card" style={{ marginTop: 12 }}>
-        <div className="row">
-          <input type="search" aria-label="查库存" placeholder="搜商品、套装、规格或编号"
-            value={query} onChange={e => setQuery(e.target.value)} style={{ flex: '1 1 210px', maxWidth: 360 }} />
-          <label className="check"><input type="checkbox" checked={lowOnly}
-            onChange={e => setParams(e.target.checked ? { low: '1' } : {}, { replace: true })} />
-            只看库存少、售罄或未填写的商品（{all.filter(needsStock).length}）
-          </label>
+      <div className="stock-browser">
+        <Filters label="库存状态" value={filter}
+          options={groups.map(([id, label]) => [id, label, all.filter(c => match(c, id)).length])}
+          onChange={id => setParams(id === 'low' ? { low: '1' } : id ? { state: id } : {}, { replace: true })} />
+        <div className="catalog-tools">
+          <DeskSearch label="查库存" placeholder="商品、套装、规格或编号" value={query} onChange={setQuery} />
+          <span className="small muted">可用件数已扣除预留，套装和单品共用库存。</span>
         </div>
-        <p className="small muted">可用件数已扣除订单预留。套装和单品共用库存。</p>
         {!rows.length ? (
           <div className="empty-panel">
-            <p>{!all.length ? '本场还没有需要记录库存的商品。' : needle ? '没找到符合条件的商品。' : '本场商品库存充足。'}</p>
-            {(lowOnly || query) && <button onClick={() => { setParams({}, { replace: true }); setQuery(''); }}>查看全部库存</button>}
+            <p>{!all.length ? '本场还没有需要记录库存的商品。' : needle ? '没找到符合条件的商品。' : filter === 'low' ? '目前没有需要补货的商品。' : '没有符合条件的商品。'}</p>
+            {(filter || query) && <button onClick={() => { setParams({}, { replace: true }); setQuery(''); }}>查看全部库存</button>}
           </div>
         ) : (
           <div className="table-wrap stock-roster">
@@ -88,12 +97,18 @@ export default function StaffInventoryPage() {
                 return (
                   <tr key={item.variant_id} className="stock-row">
                     <td>
-                      <strong>{itemName(item)}</strong>
-                      {item.sku && <span className="small muted"> · {item.sku}</span>}
-                      {item.bundles && <div className="tiny muted">{item.in_event ? '也用于' : '仅用于'}「{item.bundles}」</div>}
-                      {needsStock(item) && <span className={`badge ${available === 0 ? 'danger' : 'warn'}`}>
+                      <div className="stock-product">
+                        <AssetImage className="row-thumb" assetId={item.cover_asset_id} alt="" />
+                        <div>
+                          <button className="stock-name" title="查看这款商品的库存流水"
+                            onClick={() => setHistory(item)}>{itemName(item)}<Icon name="next" size={15} /></button>
+                          {item.sku && <span className="small muted"> · {item.sku}</span>}
+                          {item.bundles && <div className="tiny muted">{item.in_event ? '也用于' : '仅用于'}「{item.bundles}」</div>}
+                          {needsStock(item) && <span className={`badge ${available === 0 ? 'danger' : 'warn'}`}>
                         {available == null ? '待填库存' : available === 0 ? '售罄' : '少量'}
                       </span>}
+                        </div>
+                      </div>
                     </td>
                     <td data-field="初始" className="num">{item.initial_stock ?? '—'}</td>
                     <td data-field="实际" className="num">{item.physical_stock ?? '—'}</td>
@@ -117,11 +132,16 @@ export default function StaffInventoryPage() {
         )}
       </div>
 
-      {showTx ? <TransactionList eventId={eventId} version={version} /> :
-        <div className="row" style={{ marginTop: 12 }}>
-          <button onClick={() => setShowTx(true)}>查看库存流水</button>
-          <span className="small muted">含补货、预留、售出和退货记录。</span>
-        </div>}
+      {history && (
+        <Modal title={history === 'all' ? '库存流水' : itemName(history) + ' · 库存流水'}
+          onClose={() => setHistory(null)} className="stock-history"
+          actions={<button onClick={() => setHistory(null)}>关闭</button>}>
+          {history !== 'all' && <p className="small muted">
+            现有 {history.physical_stock ?? '—'} 件 · 已预留 {history.reserved_stock ?? 0} 件
+          </p>}
+          <TransactionList eventId={eventId} version={version} variantId={history === 'all' ? undefined : history.variant_id} />
+        </Modal>
+      )}
 
       {adjust && (adjust.item.initial_stock == null ?
         <InitialStock eventId={eventId} item={adjust.item} onClose={() => setAdjust(null)} onDone={refresh} /> :
@@ -160,30 +180,29 @@ function InitialStock({ eventId, item, onDone, onClose }: {
   </Modal>;
 }
 
-function TransactionList({ eventId, version }: { eventId: string; version: number }) {
+function TransactionList({ eventId, version, variantId }: { eventId: string; version: number; variantId?: string }) {
   const [limit, setLimit] = useState(100);
-  const txs = useAsync(() => listStockHistory(eventId, limit + 1), [eventId, version, limit]);
+  const txs = useAsync(() => listStockHistory(eventId, limit + 1, variantId), [eventId, version, variantId, limit]);
   if (txs.loading && !txs.data) return <Spinner label="读取流水…" />;
   if (txs.error) return <ErrorBox message={txs.error} />;
   const delta = (n: number) => n > 0 ? `+${n}` : n || '—';
   return (
-    <div className="card">
-      <h2>库存流水</h2>
+    <div className="history-records">
       {!txs.data?.length ? <p>本场还没有库存变动。</p> : (
         <div className="table-wrap">
           <table>
             <thead><tr>
-              <th>时间</th><th>商品</th><th>类型</th><th className="num">实际增减</th>
+              <th>时间</th>{!variantId && <th>商品</th>}<th>类型</th><th className="num">实际增减</th>
               <th className="num">预留增减</th><th>原因</th>
             </tr></thead>
             <tbody>
               {txs.data.slice(0, limit).map(t => (
                 <tr key={t.id}>
                   <td className="tiny">{new Date(t.created_at).toLocaleString('zh-CN')}</td>
-                  <td>{itemName(t)}</td>
+                  {!variantId && <td>{itemName(t)}</td>}
                   <td><span className="badge">{TX_TYPE_LABEL[t.type] ?? '其他'}</span>{t.order_no != null && ` #${t.order_no}`}</td>
-                  <td className="num">{delta(t.delta_physical)}</td>
-                  <td className="num">{delta(t.delta_reserved)}</td>
+                  <td data-field="实际增减" className="num">{delta(t.delta_physical)}</td>
+                  <td data-field="预留增减" className="num">{delta(t.delta_reserved)}</td>
                   <td className="small">{t.reason || '—'}</td>
                 </tr>
               ))}

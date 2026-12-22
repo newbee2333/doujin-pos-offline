@@ -2,13 +2,15 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import {
   BrowserRouter,
   Navigate,
+  Link,
   NavLink,
   Route,
   Routes,
-  useLocation,
-  useNavigate
+  useLocation
 } from 'react-router-dom';
 import './styles.css';
+import { BookMark, Icon, type IconName } from './ui/Icon';
+import { OfflineBadge } from './ui/OfflineStatus';
 import { setupPwa } from './pwa';
 import { checkCapabilities, requestPersistence, acquireOwnership } from './db/storage-guard';
 import {
@@ -29,8 +31,6 @@ import SetupPage from './ui/pages/Setup';
 import HomePage from './ui/pages/Home';
 import HelpPage from './ui/pages/Help';
 import KioskMenuPage from './ui/pages/KioskMenu';
-import KioskCartPage from './ui/pages/KioskCart';
-import KioskCheckoutPage from './ui/pages/KioskCheckout';
 import KioskOrderPage from './ui/pages/KioskOrder';
 import StaffPendingPage from './ui/pages/StaffPending';
 import StaffProductsPage from './ui/pages/StaffProducts';
@@ -42,7 +42,7 @@ import StaffReportsPage from './ui/pages/StaffReports';
 import StaffBackupPage from './ui/pages/StaffBackup';
 import SettingsPage from './ui/pages/Settings';
 import PreviewPage from './ui/pages/Preview';
-import { askBeforeKiosk, confirmEnterKiosk } from './ui/kiosk-entry';
+import { askBeforeKiosk } from './ui/kiosk-entry';
 
 let activeOwnership: { release: () => void; reason?: string } | null = null;
 
@@ -286,10 +286,11 @@ function StaffGuard({ children, setupHome = false }: { children: React.ReactNode
   if (needSetup) {
     return (
       <div className="center-page">
-        <div className="card">
+        <div className="card password-gate">
+          <BookMark />
           <h2>设置后台密码</h2>
           <p className="small muted">
-            请记好密码。进入后台时需要输入，忘记后无法找回。
+            进入后台和确认收款时会用到。请记好密码，忘记后无法找回。
           </p>
           <ErrorBox message={error} />
           <SetPinFlow
@@ -312,7 +313,8 @@ function StaffGuard({ children, setupHome = false }: { children: React.ReactNode
 
   return (
     <div className="center-page">
-      <div className="card">
+      <div className="card password-gate">
+        <BookMark />
         <h2>请输入后台密码</h2>
         <PinPad
           error={error}
@@ -331,123 +333,61 @@ function StaffGuard({ children, setupHome = false }: { children: React.ReactNode
   );
 }
 
-function Sidebar({ pendingCount }: { pendingCount: number }) {
-  const lockStaff = useApp((s) => s.lockStaff);
-  const limited = useApp((s) => s.limitedMode);
-  const staffUnlocked = useApp((s) => s.staffUnlocked);
+type NavEntry = [path: string, title: string, icon: IconName];
+const navSections: [string, NavEntry[]][] = [
+  ['', [['/', '展会主页', 'home'], ['/kiosk', '游客菜单', 'stall']]],
+  ['现场', [
+    ['/staff/pending', '待付款', 'clock'], ['/staff/orders', '订单', 'receipt'],
+    ['/staff/inventory', '库存', 'box']
+  ]],
+  ['展前准备', [
+    ['/staff/products', '商品', 'book'], ['/staff/events', '展会配置', 'calendar'],
+    ['/staff/promotions', '优惠活动', 'coupon'], ['/preview', '菜单预览', 'preview']
+  ]],
+  ['收摊', [['/staff/reports', '报表与收摊', 'report'], ['/staff/backup', '备份与恢复', 'backup']]],
+  ['常用', [['/settings', '设置', 'settings'], ['/help', '说明书', 'help']]]
+];
+
+function Sidebar({ pendingCount, expanded, close }: {
+  pendingCount: number; expanded: boolean; close: () => void;
+}) {
+  const limited = useApp(s => s.limitedMode);
   const location = useLocation();
   const nav = useRef<HTMLElement>(null);
-  const [expanded, setExpanded] = useState(false);
   useEffect(() => {
     nav.current?.querySelector('a.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [location.pathname]);
-  const links = <>
-      <div className="sidebar-scroll">
-        <NavLink to="/" className={({ isActive }) => (isActive ? 'active' : '')} end>
-          <span>展会主页</span>
+  const links = navSections.map(([label, entries]) => (
+    <div className="nav-group" key={label}>
+      {label && <div className="nav-label">{label}</div>}
+      {entries.map(([path, title, icon]) => (
+        <NavLink key={path} to={path} end={path === '/'} onClick={e => {
+          if (path === '/kiosk' && !askBeforeKiosk()) { e.preventDefault(); return; }
+          close();
+        }}>
+          <Icon name={icon} size={19} /><span>{title}</span>
+          {path === '/staff/pending' && pendingCount > 0 &&
+            <span className="nav-badge" aria-label={pendingCount + ' 笔待付款'}>{pendingCount}</span>}
         </NavLink>
-        <NavLink
-          to="/kiosk"
-          className={({ isActive }) => (isActive ? 'active' : '')}
-          onClick={(e) => {
-            if (!askBeforeKiosk()) e.preventDefault();
-          }}
-        >
-          <span>游客菜单</span>
-        </NavLink>
-        <NavLink to="/preview" className={({ isActive }) => (isActive ? 'active' : '')}>
-          <span>菜单预览</span>
-        </NavLink>
-
-        <div className="nav-group">
-          <div className="nav-label">经营</div>
-          <NavLink to="/staff/pending" className={({ isActive }) => (isActive ? 'active' : '')}>
-            <span>待付款</span>
-            {staffUnlocked && pendingCount > 0 ? (
-              <span className="nav-badge" aria-label={`${pendingCount} 笔待付款`}>
-                {pendingCount}
-              </span>
-            ) : null}
-          </NavLink>
-          <NavLink to="/staff/orders" className={({ isActive }) => (isActive ? 'active' : '')}>
-            <span>订单</span>
-          </NavLink>
-          <NavLink to="/staff/inventory" className={({ isActive }) => (isActive ? 'active' : '')}>
-            <span>库存</span>
-          </NavLink>
-        </div>
-
-        <div className="nav-group">
-          <div className="nav-label">配置</div>
-          <NavLink to="/staff/products" className={({ isActive }) => (isActive ? 'active' : '')}>
-            <span>商品</span>
-          </NavLink>
-          <NavLink to="/staff/events" className={({ isActive }) => (isActive ? 'active' : '')}>
-            <span>展会配置</span>
-          </NavLink>
-          <NavLink to="/staff/promotions" className={({ isActive }) => (isActive ? 'active' : '')}>
-            <span>优惠活动</span>
-          </NavLink>
-        </div>
-
-        <div className="nav-group">
-          <div className="nav-label">收摊</div>
-          <NavLink to="/staff/reports" className={({ isActive }) => (isActive ? 'active' : '')}>
-            <span>报表与收摊</span>
-          </NavLink>
-          <NavLink to="/staff/backup" className={({ isActive }) => (isActive ? 'active' : '')}>
-            <span>备份与恢复</span>
-          </NavLink>
-          <NavLink to="/settings" className={({ isActive }) => (isActive ? 'active' : '')}>
-            <span>设置</span>
-          </NavLink>
-        </div>
-      </div>
-
-      <div className="side-bottom">
-        <NavLink to="/help" className={({ isActive }) => (isActive ? 'active' : '')}>
-          <span>说明书</span>
-        </NavLink>
-        {limited ? <div className="side-note">收摊后记得备份</div> : null}
-        {staffUnlocked ? (
-          <button className="small ghost" onClick={() => { setExpanded(false); lockStaff(); }}>
-            锁定后台
-          </button>
-        ) : null}
-      </div>
-  </>;
-  return (<>
+      ))}
+    </div>
+  ));
+  return <>
     <nav className="sidebar" ref={nav} aria-label="后台导航">
-      <button type="button" className="mobile-nav-open" aria-label="全部功能" aria-haspopup="dialog"
-        aria-expanded={expanded} onClick={() => setExpanded(true)}>
-        <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
-          <path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-        </svg>
-      </button>
-      <div className="brand">
-        <span className="brand-stamp" aria-hidden="true">D</span>
-        <span className="brand-text">
-          <strong>Doujin POS</strong>
-          <small>同人摊位工作台</small>
-        </span>
-      </div>
-
-      {links}
+      <div className="brand"><BookMark /><strong>Doujin POS</strong></div>
+      <div className="sidebar-scroll">{links}</div>
+      {limited && <div className="side-note">收摊后记得备份</div>}
     </nav>
-    {expanded && (
-      <Modal title="全部功能" onClose={() => setExpanded(false)} className="mobile-nav-dialog"
-        actions={<button onClick={() => setExpanded(false)}>关闭</button>}>
-        <nav aria-label="全部功能" onClick={e => {
-          if ((e.target as HTMLElement).closest('a')) setExpanded(false);
-        }}>{links}</nav>
-      </Modal>
-    )}
-  </>);
+    {expanded && <Modal title="全部功能" onClose={close} className="mobile-nav-dialog">
+      <nav aria-label="全部功能">{links}</nav>
+    </Modal>}
+  </>;
 }
 
 function Shell() {
+  const [expanded, setExpanded] = useState(false);
+  const unlocked = useApp(s => s.staffUnlocked);
   const location = useLocation();
-  const navigate = useNavigate();
   const isKiosk = location.pathname.startsWith('/kiosk');
   const route = useRef<HTMLDivElement>(null);
   const currentEventId = useApp((s) => s.currentEventId);
@@ -460,10 +400,12 @@ function Shell() {
 
   useLayoutEffect(() => {
     // 普通浏览器滚动文档，主屏幕应用滚动内部容器。切页后从标题开始核对。
+    setExpanded(false);
     window.scrollTo(0, 0);
     route.current?.scrollTo(0, 0);
     if (!isKiosk) return;
     const state = useApp.getState();
+    if (state.toast) state.showToast(null);
     if (!state.currentOrderId || location.pathname !== `/kiosk/order/${state.currentOrderId}`) {
       state.lockStaff();
     }
@@ -503,38 +445,44 @@ function Shell() {
 
   return (
     <div className={isKiosk ? 'app app-kiosk' : 'app app-backend'}>
-      {!isKiosk ? <Sidebar pendingCount={pendingCount} /> : null}
+      {!isKiosk && <Sidebar pendingCount={unlocked ? pendingCount : 0} expanded={expanded}
+        close={() => setExpanded(false)} />}
       <div className="main">
-        {!isKiosk ? (
-          <div className="topbar">
-            {currentEvent ? (
-              <div className="topbar-event">
-                <span className="topbar-event-name">{currentEvent.name}</span>
-                {currentEvent.booth_number ? (
-                  <span className="topbar-booth-stamp">{currentEvent.booth_number}</span>
-                ) : null}
-                <span className={`badge ${currentEvent.status === 'active' ? 'ok' : ''}`}>{statusText}</span>
-              </div>
-            ) : (
-              <div className="topbar-event">
-                <span className="topbar-event-name">Doujin POS</span>
-                <span className="badge warn">未选择展会</span>
-              </div>
-            )}
+        {!isKiosk && (
+          <header className="topbar">
+            <button type="button" className="mobile-nav-open ghost" aria-label="全部功能" aria-haspopup="dialog"
+              aria-expanded={expanded} onClick={() => setExpanded(true)}><Icon name="bars" size={23} /></button>
+            <div className="topbar-event">
+              <span className="topbar-event-name">{location.pathname === '/' ? '展会主页' : currentEvent?.name || 'Doujin POS'}</span>
+              {location.pathname !== '/' && currentEvent?.booth_number &&
+                <span className="topbar-booth-stamp">{currentEvent.booth_number}</span>}
+              {currentEvent && location.pathname !== '/' &&
+                <span className={'badge ' + (currentEvent.status === 'active' ? 'ok' : '')}>{statusText}</span>}
+            </div>
             <span className="spacer" />
-            {currentEvent?.status === 'active' && location.pathname !== '/' && (
-              <button className="small ghost" onClick={() => confirmEnterKiosk(navigate)}>
-                进入游客菜单
-              </button>
+            {unlocked && pendingCount > 0 && location.pathname !== '/staff/pending' && (
+              <Link className="btn mobile-pending" aria-label={'待付款 ' + pendingCount + ' 笔'}
+                to="/staff/pending"><Icon name="clock" size={17} />{pendingCount}</Link>
             )}
-          </div>
-        ) : null}
-        <div ref={route} className={isKiosk ? 'kiosk-route' + (location.pathname === '/kiosk' ? ' kiosk-menu-route' : '') : 'content'}>
+            {location.pathname === '/' && <OfflineBadge />}
+            {currentEvent?.status === 'active' && location.pathname !== '/' && (
+              <Link to="/kiosk" className="btn quick-menu" aria-label="进入游客菜单"
+                onClick={e => { if (!askBeforeKiosk()) e.preventDefault(); }}>
+                <Icon name="stall" size={18} /><span>进入游客菜单</span>
+              </Link>
+            )}
+            {unlocked && <button className="ghost lock-workspace" aria-label="锁定后台"
+              onClick={() => { setExpanded(false); useApp.getState().lockStaff(); }}>
+              <Icon name="lock" size={17} /><span>锁定后台</span>
+            </button>}
+          </header>
+        )}
+        <div ref={route} className={isKiosk ? 'kiosk-route' + (/^\/kiosk(?:\/(?:cart|checkout))?\/?$/.test(location.pathname) ? ' kiosk-menu-route' : '') : 'content'}>
           <Routes>
             <Route path="/" element={<StaffGuard setupHome={!currentEventId}><HomePage /></StaffGuard>} />
             <Route path="/kiosk" element={<KioskMenuPage />} />
-            <Route path="/kiosk/cart" element={<KioskCartPage />} />
-            <Route path="/kiosk/checkout" element={<KioskCheckoutPage />} />
+            <Route path="/kiosk/cart" element={<KioskMenuPage />} />
+            <Route path="/kiosk/checkout" element={<KioskMenuPage />} />
             <Route path="/kiosk/order/:id" element={<KioskOrderPage />} />
             <Route path="/staff/checkout" element={<Navigate to="/staff/pending" replace />} />
             <Route

@@ -1,84 +1,91 @@
-import { useEffect, useRef, useState } from 'react';
-import type { CartItem } from '../store';
-import type { Currency } from '../domain/types';
-import { formatAmountOnly, formatMoney } from '../domain/money';
+import { counterAmount } from '../domain/money';
 import { AssetImage, QtyStepper } from './components';
-import { PriceSummary, ThresholdProgress, type CartQuote } from './Pricing';
+import { CheckoutActions, PreviewPayment } from './pages/KioskCheckout';
+import { ThresholdProgress, PriceSummary } from './Pricing';
+import { Icon } from './Icon';
+import type { useKioskCart } from './useKioskCart';
 
-/** The landscape menu shares the same cart and checkout as the compact layout. */
-export default function KioskSideCart({ cart, currency, onSetQty, onClear, onCheckout, preview = false, quote }: {
-  cart: CartItem[];
-  currency: Currency;
-  onSetQty: (variantId: string, quantity: number) => void;
-  onClear: () => void;
-  onCheckout: () => void;
-  preview?: boolean;
-  quote?: CartQuote | null;
+export default function KioskSideCart({ shop, preview, pop, busy, setBusy, onClear, onBack, expanded }: {
+  shop: ReturnType<typeof useKioskCart>;
+  preview: boolean; pop: boolean; busy: boolean; setBusy: (v: boolean) => void;
+  expanded: boolean; onBack: () => void; onClear: () => void;
 }) {
-  const count = cart.reduce((sum, item) => sum + item.quantity, 0);
-  const prevCount = useRef(count);
-  const [pop, setPop] = useState(false);
-
-  useEffect(() => {
-    if (count > prevCount.current) {
-      setPop(false);
-      const id = requestAnimationFrame(() => setPop(true));
-      const timer = window.setTimeout(() => setPop(false), 260);
-      prevCount.current = count;
-      return () => {
-        cancelAnimationFrame(id);
-        window.clearTimeout(timer);
-      };
-    }
-    prevCount.current = count;
-  }, [count]);
-
+  const { event, cart, setQty, limits } = shop;
+  const currency = event?.currency ?? 'CNY';
+  const quote = shop.quote.data;
+  const reached = quote?.rules.tiers
+    .filter(t => t.threshold <= quote.eligibleBase)
+    .sort((a, b) => b.threshold - a.threshold)[0];
+  const thresholdOnly = reached && quote?.discount === quote?.thresholdDiscount;
+  const count = cart.reduce((n, line) => n + line.quantity, 0);
   return (
     <aside className="kiosk-side-cart" aria-labelledby="side-cart-title">
       <header className="side-cart-header">
+        {expanded && <button className="ghost continue-shopping" onClick={onBack} disabled={busy} aria-label="继续选购">
+          <Icon name="back" />
+        </button>}
         <div className="side-cart-title">
+          <Icon name="bag" size={22} />
           <h2 id="side-cart-title">购物车</h2>
-          <span className={`side-cart-count${pop ? ' cart-pop' : ''}`}>{count} 件</span>
+          {!!count && <span className={`side-cart-count${pop ? ' cart-pop' : ''}`}>{count}</span>}
         </div>
-        <button className="small ghost" disabled={!cart.length} onClick={onClear}>清空</button>
+        {expanded && <span className="small muted">{currency}</span>}
+        {!!count && <button className="small ghost" disabled={busy} onClick={onClear}><Icon name="trash" size={16} />清空</button>}
       </header>
-
       <div className="side-cart-items">
-        {!cart.length ? (
+        {!count ? (
           <div className="side-cart-empty">
-            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
-              <path d="m3 9 2 12h14l2-12H3ZM8 9l4-7 4 7M9 13v4m6-4v4" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            <strong>购物车里还没有商品</strong>
-            <p>用商品旁的「＋」加购</p>
+            <Icon name="bag" size={44} />
+            <strong>还没选商品</strong>
+            <p>点商品旁的加号，放进购物车。</p>
+            {expanded && <button onClick={onBack}>返回菜单</button>}
           </div>
-        ) : cart.map((item, index) => (
-          <article className="side-cart-item" key={item.variantId} aria-label={item.productName}>
-            <div className="side-cart-product">
-              <AssetImage assetId={item.coverAssetId} alt={item.productName} className="side-cart-thumb" />
+        ) : cart.map((item, index) => {
+          const source = shop.menu.data?.find(i => i.variant_id === item.variantId);
+          const variant = item.variantName === '默认规格' ? '' : item.variantName;
+          const price = quote?.lines[index]?.unit ?? item.priceMinor;
+          const pieces = source?.product_type === 'bundle' ? source.components?.reduce((n, part) => n + part.quantity, 0) : null;
+          const limit = item.maxAvailable === item.quantity && limits.get(item.variantId)?.reason;
+          return (
+            <article className="side-cart-item" key={item.variantId} aria-label={item.productName}>
+              <AssetImage assetId={item.coverAssetId} alt={item.productName} categoryName={source?.category_name} className="side-cart-thumb" />
+              <div className="side-cart-product-name">{item.productName}</div>
+              <strong className="side-cart-line-total">
+                {price ? counterAmount(quote?.lines[index]?.subtotal ?? price * item.quantity, currency) : '免费'}
+              </strong>
               <div className="side-cart-product-info">
-                <div className="strong side-cart-product-name">{item.productName}</div>
-                {item.variantName !== '默认规格' ? <div className="tiny muted">{item.variantName}</div> : null}
-                <div className="tiny muted">{formatMoney(quote?.lines[index]?.unit ?? item.priceMinor, currency)} × {item.quantity}</div>
+                {variant && <div>{variant}</div>}
+                {item.quantity > 1 ? `${counterAmount(price, currency)} × ${item.quantity}` :
+                  pieces ? '每套 ' + pieces + ' 件' : !variant && source?.category_name}
               </div>
-            </div>
-            <div className="side-cart-item-actions">
-              <span className="strong side-cart-line-total">
-                <span>{formatAmountOnly(quote?.lines[index]?.subtotal ?? item.priceMinor * item.quantity, currency)}</span>
-                <small>{currency}</small>
-              </span>
-              <QtyStepper label={item.productName} value={item.quantity} min={0} max={item.maxAvailable} onChange={qty => onSetQty(item.variantId, qty)} />
-            </div>
-          </article>
-        ))}
+              <div className="side-cart-item-actions">
+                <QtyStepper label={item.productName + variant} value={item.quantity} min={0} max={item.maxAvailable}
+                  onChange={qty => { if (!busy) setQty(item.variantId, qty); }} />
+              </div>
+              {limit && <span className="cart-constraint">{limit}</span>}
+            </article>
+          );
+        })}
       </div>
-
       <footer className="side-cart-footer">
-        <ThresholdProgress quote={quote} currency={currency} />
-        <PriceSummary quote={quote} currency={currency} compact />
-        <div className="side-cart-total" aria-live="polite"><span>合计</span><strong>{quote ? formatMoney(quote.total, currency) : '暂时无法计价'}</strong></div>
-        <p className="tiny muted">{preview ? '试选不会生成订单' : '下单后为你预留商品'}</p>
-        <button className="primary block" disabled={!cart.length || !quote || preview} onClick={onCheckout}>{preview ? '去结算（预览）' : '去结算'}</button>
+        {count > 0 && <ThresholdProgress quote={quote} currency={currency} />}
+        {count > 0 && <>
+          {!!quote?.discount && <details className="cart-savings">
+            <summary>
+              <Icon name="coupon" size={18} />
+              {thresholdOnly ? '满 ' + counterAmount(reached.threshold, currency) + ' 优惠' : '优惠明细'}
+              <span>−{counterAmount(quote.discount, currency)}</span>
+              <Icon name="next" size={16} />
+            </summary>
+            <PriceSummary quote={quote} currency={currency} />
+          </details>}
+          <div className="side-cart-total" aria-live="polite">
+            <span>{quote?.total === 0 ? '无需付款' : '合计'}</span>
+            <strong>{quote ? counterAmount(quote.total, currency) : '暂时无法计价'}</strong>
+          </div>
+        </>}
+        {preview ? (count > 0 && <PreviewPayment eventId={event?.id} pay={!!quote?.total} />) :
+          <CheckoutActions shop={shop} busy={busy} setBusy={setBusy} />}
       </footer>
     </aside>
   );

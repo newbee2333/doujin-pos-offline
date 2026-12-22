@@ -9,6 +9,8 @@ import { ErrorBox, Field, Modal, Spinner, useAsync } from '../components';
 import { ORDER_STATUS_LABEL as STATUS_LABEL, orderStatusLabel, orderStatusClass } from '../order-status';
 import { confirmEnterKiosk } from '../kiosk-entry';
 import OrderItems from '../OrderItems';
+import { DeskSearch, Filters, NoEvent } from '../Workspace';
+import { Icon } from '../Icon';
 
 const PAGE_SIZE = 100;
 
@@ -54,18 +56,17 @@ export default function StaffOrdersPage() {
     else next.delete('order');
     setParams(next, { replace: true });
   }
-  if (!eventId) return <ErrorBox message="请先选择展会" />;
+  if (!eventId) return <NoEvent />;
   return <div className="page orders-page">
-    <div className="page-head"><h1>订单</h1><span className="small muted">{event.data?.name}</span></div>
+    <div className="page-head">
+      <h1>订单</h1><span className="spacer" />
+      <button onClick={() => navigate('/staff/pending')}><Icon name="clock" size={18} />处理待付款</button>
+    </div>
     <div className="orders-toolbar">
-      <div className="order-status-filters" role="group" aria-label="订单状态">
-        {[['', '全部'], ...Object.entries(STATUS_LABEL)].map(([value, label]) => (
-          <button key={value} type="button" className={status === value ? 'primary' : ''} aria-pressed={status === value} onClick={() => setStatus(value)}>{label}</button>
-        ))}
-      </div>
-      <input type="search" aria-label="搜索订单" placeholder="取货号（如 #23）、商品名或编号" value={keyword} onChange={e => setKeyword(e.target.value)} />
+      <Filters label="订单状态" value={status} onChange={setStatus} options={[['', '全部'], ...Object.entries(STATUS_LABEL)]} />
+      <DeskSearch label="搜索订单" placeholder="取货号、商品名或编号" value={keyword} onChange={setKeyword} />
       <details className="order-advanced">
-        <summary>更多筛选{source || methodId || dateFrom || dateTo ? ' · 已设置' : ''}</summary>
+        <summary><Icon name="filter" size={17} />更多筛选{source || methodId || dateFrom || dateTo ? ' · 已设置' : ''}</summary>
         <div className="grid cols-2">
           <Field label="订单来源"><select value={source} onChange={e => setSource(e.target.value)}><option value="">全部来源</option><option value="kiosk">顾客下单</option><option value="staff">摊主开单</option></select></Field>
           <Field label="支付方式"><select value={methodId} onChange={e => setMethodId(e.target.value)}><option value="">全部支付方式</option>{methods.data?.map(method => <option value={method.id} key={method.id}>{method.name}</option>)}</select></Field>
@@ -99,7 +100,14 @@ export default function StaffOrdersPage() {
               <div className="small muted">{new Date(order.created_at).toLocaleString('zh-CN')} · {order.source === 'kiosk' ? '顾客下单' : '摊主开单'} · {order.total_minor ? order.payment_method_name : '无需付款'}</div>
             </div>
             <strong className="order-list-amount">{formatMoney(order.total_minor, order.currency)}</strong>
-            <button className="small order-open" onClick={() => showOrder(order.id)}>详情</button>
+            <div className="order-shortcuts">
+              {order.status === 'pending_payment' && (
+                <button className="small" onClick={() => navigate('/staff/pending?order=' + order.id)}>
+                  {order.total_minor ? '去收款' : '去发放'}
+                </button>
+              )}
+              <button className="small order-open" onClick={() => showOrder(order.id)}>详情</button>
+            </div>
           </article>)}
         </div>
         {hasMore && <button className="block more-orders" disabled={orders.loading} onClick={() => setLimit(limit + PAGE_SIZE)}>查看更多订单</button>}

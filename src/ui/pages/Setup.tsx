@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { commitImport, getBackupState, stageImport, type ReplacePreview } from '../../services/system';
 import { applyReplacedDatabase, errorMessage, useApp } from '../../store';
+import { BookMark, Icon } from '../Icon';
 import SaveDatabase from '../SaveDatabase';
 import { ErrorBox, Spinner, useAsync } from '../components';
 import { formatBytes } from '../../domain/image';
@@ -16,7 +17,7 @@ export function BackupPicker({ onFile, disabled, replace }: {
   return (
     <>
       <button type="button" disabled={disabled} onClick={() => input.current?.click()}>
-        {replace ? '换一份备份' : '选择备份文件'}
+        <Icon name="backup" size={19} />{replace ? '换一份备份' : '选择备份文件'}
       </button>
       <input ref={input} type="file" hidden accept={importFileAccept(navigator.userAgent)} disabled={disabled}
         onChange={e => {
@@ -90,26 +91,25 @@ export default function SetupPage({ firstLaunch, onDone, onCancel, initialFile }
 
   const { candidate, current } = preview ?? {};
   return (
-    <div className={firstLaunch ? 'center-page setup-page' : 'page narrow setup-page'}>
-      <div className="card">
-        {firstLaunch ? (
-          <>
-            <div className="setup-brand"><span className="brand-mark">D</span>Doujin POS</div>
-            <h1>首次使用</h1>
-            <p className="muted">商品和订单保存在这个浏览器里。换设备或浏览器前，请先导出备份。</p>
-            {!preview && <button className="primary block" disabled={busy} onClick={() => onDone?.()}>从空白开始</button>}
-            <h2>从备份恢复</h2>
-          </>
-        ) : (
-          <>
-            <h1>从备份恢复</h1>
-            <p className="small muted">确认替换后，备份会覆盖本机的所有展会。</p>
-          </>
-        )}
-
+    <div className={firstLaunch ? 'setup-page first-visit' : 'page narrow setup-page'}>
+      <div className={'setup-surface' + (preview ? ' reviewing' : '')}>
+        {firstLaunch && <div className="setup-brand"><BookMark />Doujin POS</div>}
         {location.hostname.endsWith('.doujin-pos-offline.pages.dev') && (
-          <p className="notice small">预览页和正式页分别保存数据，不会自动同步。</p>
+          <p className="preview-advice"><span className="badge">预览页</span>这里的数据和正式页分开保存。</p>
         )}
+        {firstLaunch && !preview && (
+          <section className="setup-start">
+            <h1>首次使用</h1>
+            <p>商品和订单保存在这个浏览器里。换设备或浏览器前，请先导出备份。</p>
+            <button className="primary block" disabled={busy} onClick={() => onDone?.()}>
+              从空白开始<Icon name="arrow" size={19} />
+            </button>
+          </section>
+        )}
+        <section className="setup-restore">
+          {firstLaunch && !preview ? <h2>从备份恢复</h2> : <h1>从备份恢复</h1>}
+          {!preview && firstLaunch && <p>换了设备？选一份以前导出的备份，接着用。</p>}
+          {!firstLaunch && <p>确认替换后，备份会覆盖本机的所有展会。</p>}
         <div className="col">
           <BackupPicker onFile={onFile} disabled={busy} replace={!!preview} />
           {!preview && <div className="tiny muted">{importFileHint(navigator.userAgent)}</div>}
@@ -140,8 +140,8 @@ export default function SetupPage({ firstLaunch, onDone, onCancel, initialFile }
               <details className="small muted">
                 <summary>查看文件详情</summary>
                 <dl className="kv">
-                  {!firstLaunch && <><dt>本机编号</dt><dd>{current.datasetId}</dd><dt>本机修订号</dt><dd>{current.revision}</dd></>}
-                  <dt>备份编号</dt><dd>{candidate.datasetId}</dd><dt>备份修订号</dt><dd>{candidate.revision}</dd>
+                  {!firstLaunch && <><dt>本机编号</dt><dd>{current.datasetId}</dd><dt>本机数据版本</dt><dd>{current.revision}</dd></>}
+                  <dt>备份编号</dt><dd>{candidate.datasetId}</dd><dt>备份数据版本</dt><dd>{candidate.revision}</dd>
                 </dl>
               </details>
               {!firstLaunch && <SaveDatabase state={backup.data} reload={backup.reload} busy={busy} onBusy={setSaving} />}
@@ -156,6 +156,7 @@ export default function SetupPage({ firstLaunch, onDone, onCancel, initialFile }
           )}
           {!preview && onCancel && <button disabled={busy} onClick={onCancel}>返回备份与恢复</button>}
         </div>
+        </section>
       </div>
     </div>
   );

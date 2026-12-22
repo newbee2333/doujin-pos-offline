@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Icon } from './Icon';
 import { newId } from '../domain/ids';
 import { formatMoney, minorToInput, parseAmountToMinor } from '../domain/money';
 import { adjustedUnit, priceOrder, type OrderAdjustment, type PriceLine, type PromotionRules, type Quote } from '../domain/pricing';
@@ -34,12 +35,13 @@ export function PromotionHint({ rules, currency, filtered, onToggle }: {
 }) {
   if (!rules?.tiers.length || rules.eligible?.length === 0) return null;
   return (
-    <div className="promotion-hint small">
+    <div className={'promotion-hint small' + (rules.tiers.length === 1 && !rules.eligible ? ' simple' : '')}>
+      <Icon name="coupon" size={17} />
       <div className="promotion-offers">
         {rules.tiers.map(t => (
-          <strong key={t.threshold}>满 {offerAmount(t.threshold, currency)}减 {offerAmount(t.reduction, currency)}</strong>
+          <strong key={t.threshold}>满 {offerAmount(t.threshold, currency)} 减 {offerAmount(t.reduction, currency)}</strong>
         ))}
-        <span>按折后价计算{rules.tiers.length > 1 && '，只减最高一档'}</span>
+        <span>按折后价算{rules.tiers.length > 1 && '，只减最高一档'}</span>
       </div>
       {rules.eligible && onToggle && (
         <button className="small" aria-pressed={filtered} onClick={onToggle}>{filtered ? '显示全部' : '只看满减商品'}</button>
@@ -99,7 +101,7 @@ export function ThresholdProgress({
   rules?: PromotionRules;
 }) {
   const status = getThresholdStatus(quote, currency, rules);
-  if (!status) return null;
+  if (!status || status.percent === 100) return null;
   return (
     <div className={`threshold-progress${status.reached ? ' reached' : ''}`} role="status">
       <strong>{status.text}</strong>

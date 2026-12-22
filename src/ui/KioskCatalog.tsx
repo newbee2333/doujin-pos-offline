@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { listCategories } from '../services/catalog';
 import { getBoothName } from '../services/system';
-import { formatMoney } from '../domain/money';
+import { counterAmount } from '../domain/money';
 import { stockLabel, type MenuItem } from '../domain/types';
 import { ConfirmDialog, ErrorBox, useAsync } from './components';
 import MenuCard from './MenuCard';
 import KioskSideCart from './KioskSideCart';
-import KioskCatalogHeader from './KioskCatalogHeader';
+import { Icon } from './Icon';
+import KioskCatalogHeader, { CatalogFilters } from './KioskCatalogHeader';
 import KioskItemDetailModal from './KioskItemDetailModal';
 import { getThresholdStatus, PromotionHint } from './Pricing';
 import type { useKioskCart } from './useKioskCart';
@@ -19,6 +20,14 @@ export default function KioskCatalog({ shop, onClear, preview = false }: {
   preview?: boolean;
 }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [previewCart, setPreviewCart] = useState(false);
+  const expanded = preview ? previewCart : /^\/kiosk\/(cart|checkout)\/?$/.test(location.pathname);
+  const [busy, setBusy] = useState(false);
+  const page = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (page.current) page.current.inert = busy;
+  }, [busy]);
   const { menu, event, cart, limits, quantities, setQty, quote, notice, clearNotice } = shop;
   const [category, setCategory] = useState('');
   const [keyword, setKeyword] = useState('');
@@ -84,27 +93,22 @@ export default function KioskCatalog({ shop, onClear, preview = false }: {
   }
 
   return (
-    <>
+    <div ref={page} className={`sale-floor${expanded ? ' cart-open' : ''}`} aria-busy={busy}>
       <KioskCatalogHeader
-        boothName={boothName.data}
-        eventName={event?.name}
-        boothNumber={event?.booth_number}
-        preview={preview}
-        itemCount={filtered.length}
-        categories={visibleCategories}
-        activeCategory={category}
-        onSelectCategory={setCategory}
-        inStockOnly={inStockOnly}
-        onToggleInStockOnly={() => setInStockOnly(value => !value)}
-        keyword={keyword}
-        onKeywordChange={setKeyword}
+        boothName={boothName.data} eventName={event?.name} boothNumber={event?.booth_number}
+        currency={currency} busy={busy} preview={preview}
+        inStockOnly={inStockOnly} onToggleInStockOnly={() => setInStockOnly(value => !value)}
         onStaffClick={() => navigate('/staff/pending')}
-      />
-      <PromotionHint rules={quote.data?.rules} currency={currency} filtered={promoOnly} onToggle={() => setPromoOnly(v => !v)} />
+      >
+        <PromotionHint rules={quote.data?.rules} currency={currency} filtered={promoOnly} onToggle={() => setPromoOnly(v => !v)} />
+      </KioskCatalogHeader>
       {notice && <div className="notice row" role="status">{notice}<button className="small" onClick={clearNotice}>知道了</button></div>}
       <ErrorBox message={quote.error} />
       <div className="kiosk-menu-body">
-        <div className="menu-grid" ref={grid}>
+        <section className="catalog-pane" aria-label="选购商品">
+          <CatalogFilters categories={visibleCategories} activeCategory={category} onSelectCategory={setCategory}
+            keyword={keyword} onKeywordChange={setKeyword} />
+          <div className="menu-grid" ref={grid}>
           {filtered.map(item => {
             const id = item.variant_id;
             const quantity = quantities.get(id) ?? 0;
@@ -129,7 +133,7 @@ export default function KioskCatalog({ shop, onClear, preview = false }: {
               {menu.data?.length ? (
                 <>
                   <strong>{inStockOnly ? '没有符合条件的在售商品' : '没有找到商品'}</strong>
-                  <p>换个关键词试试。</p>
+                  <p>{keyword ? '换个关键词，或试试其他分类。' : '可以换个分类，或取消筛选。'}</p>
                   <button onClick={resetFilters}>查看全部商品</button>
                 </>
               ) : (
@@ -138,15 +142,10 @@ export default function KioskCatalog({ shop, onClear, preview = false }: {
             </div>
           )}
         </div>
-        <KioskSideCart
-          cart={cart}
-          currency={currency}
-          quote={quote.data}
-          preview={preview}
-          onSetQty={setQty}
-          onClear={() => preview ? onClear() : setClearing(true)}
-          onCheckout={() => { if (!preview) navigate('/kiosk/checkout'); }}
-        />
+        </section>
+        <KioskSideCart shop={shop} preview={preview} pop={pop} busy={busy} setBusy={setBusy}
+          expanded={expanded} onBack={() => preview ? setPreviewCart(false) : navigate('/kiosk', { replace: true })}
+          onClear={() => preview ? onClear() : setClearing(true)} />
       </div>
       {clearing && (
         <ConfirmDialog
@@ -170,17 +169,19 @@ export default function KioskCatalog({ shop, onClear, preview = false }: {
           onAdd={qty => { setQty(detail.variant_id, qty); setDetail(null); }}
         />
       )}
-      <div className="cart-bar">
-        <span className={`count${pop ? ' cart-pop' : ''}`}>{count}</span>
-        <div className="cart-bar-main" aria-live="polite" aria-atomic="true">
-          <span className="strong">{quote.data ? formatMoney(quote.data.total, currency) : '暂时无法计价'}</span>
-          {threshold && <span className="cart-bar-nudge">{threshold.compactText}</span>}
+      {count > 0 && !expanded && (
+        <div className="cart-bar">
+          <Icon name="bag" size={23} />
+          <span className={`count${pop ? ' cart-pop' : ''}`}>{count}</span>
+          <div className="cart-bar-main" aria-live="polite" aria-atomic="true">
+            <strong>{quote.data ? quote.data.total ? counterAmount(quote.data.total, currency) : '无需付款' : '暂时无法计价'}</strong>
+            {threshold && <span className="cart-bar-nudge">{threshold.compactText}</span>}
+          </div>
+          <button className="primary" onClick={() => preview ? setPreviewCart(true) : navigate('/kiosk/cart', { replace: true })}>
+            查看购物车<Icon name="next" size={17} />
+          </button>
         </div>
-        <span className="spacer" />
-        {preview
-          ? <button onClick={onClear} disabled={!cart.length}>清空预览</button>
-          : <button onClick={() => navigate('/kiosk/cart')} disabled={!cart.length}>查看购物车</button>}
-      </div>
-    </>
+      )}
+    </div>
   );
 }

@@ -33,6 +33,10 @@ interface AppState {
   staffUnlocked: boolean;
   cart: CartItem[];
   currentOrderId: string | null;
+  /** 挂单后可接着配货。仅本次打开应用有效，不记入库存或账目。 */
+  packed: Record<string, string[]>;
+  togglePacked: (orderId: string, variantId: string) => void;
+  clearPacked: (orderId: string) => void;
   /** 受限营业：持久化未获批但 OPFS 可写时由摊主显式选择。 */
   limitedMode: boolean;
   busy: number;
@@ -63,6 +67,7 @@ export const useApp = create<AppState>((set) => ({
   staffUnlocked: false,
   cart: [],
   currentOrderId: null,
+  packed: {},
   limitedMode: false,
   busy: 0,
   toast: null,
@@ -72,13 +77,24 @@ export const useApp = create<AppState>((set) => ({
   setStage: (stage, error = null) => set({ stage, error }),
   setDbStatus: (dbStatus) => set({ dbStatus }),
   setCurrentEvent: (currentEventId) =>
-    set((s) => (s.currentEventId === currentEventId ? s : { currentEventId, cart: [], currentOrderId: null })),
+    set((s) => (s.currentEventId === currentEventId ? s : { currentEventId, cart: [], currentOrderId: null, packed: {} })),
   unlockStaff: () => set({ staffUnlocked: true }),
   lockStaff: () => set({ staffUnlocked: false, currentOrderId: null }),
   setLimitedMode: (limitedMode) => set({ limitedMode }),
   setCart: (cart) => set({ cart }),
   clearCart: () => set({ cart: [] }),
   setCurrentOrder: (currentOrderId) => set({ currentOrderId }),
+  togglePacked: (id, variant) => set(s => {
+    const rows = s.packed[id] ?? [];
+    const next = rows.includes(variant) ? rows.filter(v => v !== variant) : [...rows, variant];
+    return { packed: { ...s.packed, [id]: next } };
+  }),
+  clearPacked: id => set(s => {
+    if (!s.packed[id]) return s;
+    const packed = { ...s.packed };
+    delete packed[id];
+    return { packed };
+  }),
   setBusy: (delta) => set((s) => ({ busy: Math.max(0, s.busy + delta) })),
   showToast: (toast) => set({ toast }),
   bumpDataVersion: () => set((s) => ({ dataVersion: s.dataVersion + 1 }))
@@ -124,7 +140,7 @@ export async function openDatabase(slot: Slot): Promise<DbStatus> {
 /** 整份恢复后一次性切换界面和权限，避免用旧的解锁状态查看新的数据。 */
 export function applyReplacedDatabase({ status, eventId }: { status: DbStatus; eventId: string | null }) {
   useApp.setState(s => ({
-    dbStatus: status, currentEventId: eventId || null, cart: [], currentOrderId: null,
+    dbStatus: status, currentEventId: eventId || null, cart: [], currentOrderId: null, packed: {},
     staffUnlocked: false, dataVersion: s.dataVersion + 1
   }));
 }

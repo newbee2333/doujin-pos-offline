@@ -87,7 +87,7 @@ try {
   });
   await nav('/');
   await page.getByRole('region', { name: '开场准备' }).waitFor();
-  assert.match(await page.getByRole('region', { name: '当前展会' }).innerText(), /日期\s*未设置/);
+  assert.match(await page.getByRole('region', { name: '当前展会' }).innerText(), /(?:日期\s*未设置|还没定日期)/);
   await page.screenshot({ path: 'test-results/warm-workspace/home-draft.png', fullPage: true });
   const orders = await page.evaluate(async fixture => {
     const events = await import('/src/services/events.ts');
@@ -232,7 +232,7 @@ try {
   assert.equal(await page.locator('.backup-reminder').count(), 0);
   await page.screenshot({ path: 'test-results/warm-workspace/home-closed.png', fullPage: true });
   await nav('/staff/pending');
-  await page.locator('.notice.ok').waitFor();
+  await page.getByRole('heading', { name: '没有待付款的订单' }).waitFor();
   await page.screenshot({ path: 'test-results/warm-workspace/pending-empty.png', fullPage: true });
   assert.deepEqual(errors, []);
   console.log('PASS warm palette: contrast, system day/night and offline reload; stage home/cards, event switch, targeted pending order, snapshot order filters, report values, backup-only reminder/export confirmation, editor validation/focus, phone layout');

@@ -1,6 +1,7 @@
 import { AssetImage, QtyStepper } from './components';
 import type { CartLimit } from '../domain/cart';
-import { formatAmountOnly } from '../domain/money';
+import { Icon } from './Icon';
+import { counterAmount } from '../domain/money';
 import { stockLabel, type MenuItem } from '../domain/types';
 
 /** 目录、预览、排序与套装选择共用商品卡。 */
@@ -63,13 +64,6 @@ export default function MenuCard({
   const max = limit?.max ?? effectiveItemMax(item);
   const name = item.variant_name === '默认规格' ? item.product_name : `${item.product_name} · ${item.variant_name}`;
 
-  // 只在「会影响购买决策」的状态下显示标签。
-  // 「有货」是默认状态，标在每张卡上只是噪音，还会压住封面顶部的书名区。
-  // 摊主若开了「显示精确库存」，把它放出来——这是摊主明确要的信息。
-  //
-  // 售罄时**不显示角标**：下面还有一整块 .sold-veil 盖在图片正中写「售罄」，
-  // 两个「售罄」同时出现（右上角 44×24 角标 + 正中 68×38 覆盖层）既重复又吵。
-  // 中央覆盖层更不容易被划走，留它。
   const stock = item.available_stock ?? 0;
   const exact =
     item.show_exact_stock && item.product_type !== 'non_stock' && item.available_stock !== null;
@@ -82,13 +76,11 @@ export default function MenuCard({
           ? { text: '少量', kind: 'warn' }
           : null;
 
-  // 副标题：分类 + 非默认规格。两样都没有就整行不渲染，不留空行。
-  const sub = [
-    item.category_name ?? '',
-    item.variant_name && item.variant_name !== '默认规格' ? item.variant_name : ''
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const variant = item.variant_name !== '默认规格' ? item.variant_name : '';
+  const discounted = item.list_price_minor !== undefined && item.list_price_minor > item.price_minor;
+  const offer = discounted ? item.promotion_rate !== undefined
+    ? (item.promotion_rate / 1000) + ' 折'
+    : '直降 ' + counterAmount(item.list_price_minor! - item.price_minor, item.currency) : null;
 
   return (
     <div className={`menu-card menu-card-cover ${soldOut ? 'sold-out' : ''} ${selected ? 'picked' : ''} ${!picker && inCartQty > 0 ? 'in-cart' : ''}`}>
@@ -110,16 +102,21 @@ export default function MenuCard({
         </span>
         <span className="caption">
           <span className="name">{item.product_name}</span>
-          {(thresholdEligible || sub) && <span className="sub">
-            {thresholdEligible && <strong className="offer-label">参与满减</strong>}{sub}
+          {(thresholdEligible || variant || offer || picker) && <span className="sub">
+            {variant && <span className="variant-name">{variant}</span>}
+            {picker && item.category_name}
+            {offer && <span className="menu-promotion">
+              <del className="list-price">{counterAmount(item.list_price_minor!, item.currency)}</del>
+              <span>{offer}</span>
+            </span>}
+            {thresholdEligible && <strong className="offer-label">参与满减</strong>}
           </span>}
         </span>
       </button>
       <div className="menu-card-action">
         <span className="price">
-          {item.list_price_minor !== undefined && item.list_price_minor > item.price_minor ? <div className="menu-promotion"><del className="list-price">{formatAmountOnly(item.list_price_minor, item.currency)}</del><span>{item.promotion_rate !== undefined ? (item.promotion_rate / 1000) + " 折" : "直降 " + formatAmountOnly(item.list_price_minor - item.price_minor, item.currency)}</span></div> : null}
-          {formatAmountOnly(item.price_minor, item.currency)}
-          <span className="cur">{item.currency}</span>
+          {item.price_minor === 0 ? '免费' : counterAmount(item.price_minor, item.currency)}
+          {picker && item.price_minor > 0 && <span className="cur">{item.currency}</span>}
         </span>
         {picker ? (
           <button
@@ -143,7 +140,7 @@ export default function MenuCard({
             onClick={() => onAdd?.()}
             aria-label={`加入购物车：${name}`}
           >
-            +
+            <Icon name="plus" size={22} />
           </button>
         )}
       </div>

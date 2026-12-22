@@ -4,6 +4,7 @@ import { db } from '../../db/client';
 import { createEmptyDatabase, previewNewDatabase } from '../../services/system';
 import { getActiveEvent, getEvent } from '../../services/events';
 import { applyReplacedDatabase, errorMessage, useApp } from '../../store';
+import { Icon } from '../Icon';
 import SaveDatabase from '../SaveDatabase';
 import BackupNudge from '../BackupNudge';
 import SetupPage, { BackupPicker } from './Setup';
@@ -20,8 +21,8 @@ export default function StaffBackupPage() {
   const [ackSaved, setAckSaved] = useState(false);
   const [ackLost, setAckLost] = useState(false);
   const event = useAsync(() => eventId ? getEvent(eventId) : Promise.resolve(null), [eventId]);
-  const active = useAsync(getActiveEvent, [showNew]);
-  const snapshot = useAsync(previewNewDatabase, [restoreFile]);
+  const active = useAsync(() => getActiveEvent(), [showNew]);
+  const snapshot = useAsync(() => previewNewDatabase(), [restoreFile]);
   const status = useAsync(() => db.status(), [snapshot.data]);
   const backup = snapshot.data?.backup ?? null;
   const counts = snapshot.data?.current;
@@ -47,45 +48,50 @@ export default function StaffBackupPage() {
 
   return (
     <div className="page narrow backup-page">
-      <h1>备份与恢复</h1>
+      <div className="page-head"><h1>备份与恢复</h1></div>
+      <div className="backup-layout">
       <div className="card" id="backup-save">
-        <h2>备份全部展会</h2>
+        <h2><Icon name="backup" />备份全部展会</h2>
         <p className="small muted">备份包含商品、图片、库存、订单、收支记录和收款码。</p>
         <BackupNudge state={backup} />
         <ErrorBox message={snapshot.error} />
         {snapshot.loading && !counts ? <Spinner label="正在查看备份记录…" /> : null}
-        {counts && <p className="small strong">{counts.eventCount} 场展会 · {counts.productCount} 款商品 · {counts.orderCount} 笔订单</p>}
+        {counts && <div className="backup-counts">
+          <span><strong>{counts.eventCount}</strong> 场展会</span>
+          <span><strong>{counts.productCount}</strong> 款商品</span>
+          <span><strong>{counts.orderCount}</strong> 笔订单</span>
+        </div>}
         {!showNew && <SaveDatabase {...saveProps} label="导出备份" />}
-        <dl className="kv">
+        <dl className="kv backup-clock">
           <dt>上次导出</dt>
           <dd>{backup?.lastExportAt ? new Date(backup.lastExportAt).toLocaleString('zh-CN') : '未导出'}</dd>
           <dt>上次确认保存</dt>
           <dd>{savedAt ? new Date(savedAt).toLocaleString('zh-CN') : '未确认'}</dd>
         </dl>
         <details className="small muted">
-          <summary>查看技术详情</summary>
+          <summary>查看本机文件详情</summary>
           <ErrorBox message={status.error} />
           <dl className="kv">
             <dt>数据库编号</dt><dd>{status.data?.datasetId ?? '—'}</dd>
             <dt>文件格式版本</dt><dd>{status.data?.schemaVersion ?? '—'}</dd>
-            <dt>数据修订号</dt><dd>{status.data?.revision ?? '—'}</dd>
-            <dt>槽位</dt><dd>{status.data?.slot ?? '—'}</dd>
+            <dt>数据版本</dt><dd>{status.data?.revision ?? '—'}</dd>
+            <dt>存储位置</dt><dd>{status.data?.slot ?? '—'}</dd>
           </dl>
         </details>
       </div>
 
-      <div className="card">
-        <h2>从备份恢复</h2>
+      <div className="card backup-load">
+        <h2><Icon name="refresh" />从备份恢复</h2>
         <p className="small muted">选好文件后，可先核对展会和订单。恢复时会替换本机数据，两份记录无法合并。</p>
         <BackupPicker disabled={busy} onFile={setRestoreFile} />
       </div>
 
-      <div className="card">
+      <div className="card backup-reset">
         <h2>重新开始</h2>
         <p className="small muted">重新开始会清空本机所有展会、商品、订单和后台密码。换场摆摊请到「展会配置」新建或复制展会。</p>
         <div className="row">
           <button disabled={busy} onClick={() => navigate('/staff/events')}>前往展会配置</button>
-          <button className="ghost" disabled={busy || snapshot.loading || !!snapshot.error} onClick={() => {
+          <button className="ghost cancel-order" disabled={busy || !counts || snapshot.loading || !!snapshot.error} onClick={() => {
             setShowNew(true);
             setAckSaved(false);
             setAckLost(false);
@@ -94,6 +100,7 @@ export default function StaffBackupPage() {
         </div>
       </div>
 
+      </div>
       {showNew && counts && (
         <Modal
           title="确认重新开始？"

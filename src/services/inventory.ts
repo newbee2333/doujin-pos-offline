@@ -26,6 +26,7 @@ export function listInventory(eventId: string): Promise<InventoryRow[]> {
 export interface StockOverview {
   variant_id: string;
   product_name: string;
+  cover_asset_id?: string | null;
   short_name: string | null;
   variant_name: string;
   sku: string | null;
@@ -47,7 +48,7 @@ export function listStockOverview(eventId: string) {
        WHERE c.event_id = ? AND bv.archived = 0 AND bp.archived = 0
        GROUP BY bc.component_variant_id
      )
-     SELECT v.id AS variant_id, p.name AS product_name, p.short_name, v.name AS variant_name,
+     SELECT v.id AS variant_id, p.name AS product_name, p.cover_asset_id, p.short_name, v.name AS variant_name,
             v.sku, parts.bundles, c.variant_id IS NOT NULL AS in_event,
             COALESCE(c.low_stock_threshold, 3) AS low_stock_threshold,
             i.initial_stock, i.physical_stock, i.reserved_stock
@@ -66,13 +67,13 @@ export function needsStock(row: StockOverview) {
 }
 
 /** 流水也要显示已从展会移除的商品名。 */
-export function listStockHistory(eventId: string, limit: number) {
+export function listStockHistory(eventId: string, limit: number, variantId?: string) {
   return ex().read<InventoryTransaction & { product_name: string; variant_name: string; order_no: number | null }>(
     `SELECT t.*, p.name AS product_name, v.name AS variant_name, o.human_readable_number AS order_no
      FROM inventory_transactions t JOIN product_variants v ON v.id = t.variant_id
      JOIN products p ON p.id = v.product_id LEFT JOIN orders o ON o.id = t.order_id
-     WHERE t.event_id = ? ORDER BY t.created_at DESC, t.rowid DESC LIMIT ?`,
-    [eventId, limit]
+     WHERE t.event_id = ? ${variantId ? 'AND t.variant_id = ?' : ''} ORDER BY t.created_at DESC, t.rowid DESC LIMIT ?`,
+    variantId ? [eventId, variantId, limit] : [eventId, limit]
   );
 }
 
