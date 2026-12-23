@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'react';
 import type { Order, Payment, PaymentMethod } from '../domain/types';
 import { counterAmount } from '../domain/money';
 import { Icon } from './Icon';
 import { Amount } from './OrderItems';
-import { useAssetUrl } from './components';
+import { PayCode } from './PayCode';
 import PaymentChoices, { type Choice } from './PaymentChoices';
 import CashTenderControl from './CashTenderControl';
 
@@ -22,19 +21,8 @@ export function methodInfo(order: Order, method?: PaymentMethod | null) {
   };
 }
 
-export function PayCode({ assetId }: { assetId: string }) {
-  const url = useAssetUrl(assetId);
-  const [delayed, setDelayed] = useState(false);
-  const [failedUrl, setFailedUrl] = useState<string>();
-  useEffect(() => {
-    if (url) return;
-    const timer = setTimeout(() => setDelayed(true), 2400);
-    return () => clearTimeout(timer);
-  }, [url]);
-  return <div className="qr-box">
-    {url && url !== failedUrl ? <img src={url} alt="收款二维码" onError={() => setFailedUrl(url)} />
-      : <span role="status">{failedUrl || delayed ? '收款码暂时无法显示，请联系摊主。' : '正在打开收款码…'}</span>}
-  </div>;
+export function codeTitle(order: Order, method?: string | null) {
+  return `${method || '扫码付款'} · 应付 ${counterAmount(order.total_minor, order.currency)}（${boothCurrency(order)}）`;
 }
 
 export function Collect({
@@ -70,7 +58,7 @@ export function Collect({
         ) : selected && (
           <div className="collect-verify">
             {showCode && info.type === 'qr_payment' && info.qrId &&
-              <PayCode key={info.qrId} assetId={info.qrId} />}
+              <PayCode key={info.qrId} assetId={info.qrId} title={codeTitle(order, info.name)} />}
             {info.instruction && <p>{info.instruction}</p>}
             <p>{selected.type === 'qr_payment' ? '请在收款账户里核对到账金额。' : '请核对实际收到的金额。'}</p>
           </div>

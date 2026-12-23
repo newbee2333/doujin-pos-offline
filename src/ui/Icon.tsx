@@ -6,6 +6,7 @@ const paths = {
   cash: 'M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0M6 12h.1M18 12h.1',
   qr_payment: 'M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3M3 12h18M8 8h8M8 16h8',
   other: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3 10h18M7 15h3',
+  expand: 'M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5',
   close: 'M6 6l12 12M18 6 6 18',
   trash: 'M3 6h18M6 6l1 14h10l1-14M9 6V3h6v3M10 10v6m4-6v6',
   plus: 'M5 12h14M12 5v14', minus: 'M5 12h14',

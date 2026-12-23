@@ -10,7 +10,8 @@ import { ConfirmDialog, ErrorBox, Modal, PinPad, Spinner, useAsync } from '../co
 import { checkTender } from '../CashTenderControl';
 import { Icon } from '../Icon';
 import { StallIdentity } from '../KioskCatalogHeader';
-import { boothCurrency, Collect, Collected, PayCode, methodInfo } from '../Collection';
+import { boothCurrency, codeTitle, Collect, Collected, methodInfo } from '../Collection';
+import { PayCode } from '../PayCode';
 import { acknowledgeOrderPrice } from '../../services/order-pricing';
 import type { Order } from '../../domain/types';
 import PendingPriceEditor from '../PendingPriceEditor';
@@ -145,7 +146,8 @@ function CurrentTicket({ id }: { id: string }) {
     : paused ? '核对中' : isFree ? '待发放' : '待付款';
   const canConfirm = canManage && !busy && !paused && (isFree || (!!selectedMethod && !cashInvalid));
   const info = methodInfo(order, canManage ? selectedMethod : plannedMethod);
-  const qr = !paused && !pinMode && !isFree && info.type === 'qr_payment' && info.qrId;
+  const qr = isPendingOrder && !canManage && !paused && (!pinMode || pinMode === 'handoff')
+    && !isFree && info.type === 'qr_payment' && info.qrId;
   const packing = completed || (canManage && isPendingOrder && !needsAcknowledgement);
   const count = packing ? packingPlan(items)?.count : null;
 
@@ -227,6 +229,13 @@ function CurrentTicket({ id }: { id: string }) {
     navigate('/kiosk', { replace: true });
   }
 
+  const takeOver = (
+    <button className="primary ticket-go" disabled={busy || !!pinMode || allMethods.loading}
+      onClick={() => needsPin ? setPinMode('handoff') : setStaffMode(true)}>
+      <Icon name={needsPin ? 'lock' : 'arrow'} size={18} />摊主接手
+    </button>
+  );
+
   return (
     <div className="kiosk kiosk-order">
       <header className="handoff-top">
@@ -242,7 +251,7 @@ function CurrentTicket({ id }: { id: string }) {
         )}
       </header>
 
-      <div className={'handoff-body' + (packing ? ' with-packing' : '')}>
+      <div className={'handoff-body' + (packing ? ' with-packing' : qr ? ' scan-payment' : '')}>
         <OrderPanel order={order} items={items} staff={packing} />
         <section className="handoff-counter" ref={pane} aria-label={isPendingOrder ? '核对收款' : '订单结果'}>
           {isPendingOrder ? (
@@ -288,11 +297,17 @@ function CurrentTicket({ id }: { id: string }) {
                   </button>
                 </div>
               </div>
+            </> : qr ? <>
+              <div className="scan-total">
+                <h2><Icon name="qr_payment" size={24} />{info.name || '扫码付款'}</h2>
+                <div>应付（{boothCurrency(order)}）<Amount minor={order.total_minor} currency={currency} /></div>
+              </div>
+              {!pinMode && <PayCode key={qr} assetId={qr} title={codeTitle(order, info.name)} />}
+              {info.instruction && <p className="pay-instruction">{info.instruction}</p>}
             </> : <>
-              <div className={'ticket-prompt' + (qr ? ' with-code' : '')}>
-                <h2>{qr ? '扫码付款后，请把平板交给摊主' : '请把平板交给摊主'}</h2>
-                <p>{isFree ? '本单无需付款' : qr ? '请让摊主核对到账金额' :
-                  info.type === 'cash' ? '请准备好现金' : '请向摊主付款'}</p>
+              <div className="ticket-prompt">
+                <h2>请把平板交给摊主</h2>
+                <p>{isFree ? '本单无需付款' : info.type === 'cash' ? '请准备好现金' : '请向摊主付款'}</p>
                 <div className="pay-stub">
                   <strong>{isFree ? '订单金额' : '应付金额'} · {boothCurrency(order)}</strong>
                   <Amount minor={order.total_minor} currency={currency} />
@@ -300,13 +315,9 @@ function CurrentTicket({ id }: { id: string }) {
                     <Icon name={info.type || 'other'} />{info.name}
                   </div>}
                 </div>
-                {qr && <PayCode key={qr} assetId={qr} />}
                 {!isFree && info.instruction && <p className="pay-instruction">{info.instruction}</p>}
               </div>
-              <button className="primary ticket-go" disabled={busy || !!pinMode || allMethods.loading}
-                onClick={() => needsPin ? setPinMode('handoff') : setStaffMode(true)}>
-                <Icon name={needsPin ? 'lock' : 'arrow'} size={18} />摊主接手
-              </button>
+              {takeOver}
             </>
           ) : completed ? <>
             <Collected order={order} payment={payment} />
@@ -325,6 +336,10 @@ function CurrentTicket({ id }: { id: string }) {
           </>}
           {(!canManage || paused) && <ErrorBox message={detail.error ?? error} />}
         </section>
+        {qr && <footer className="scan-handoff">
+          <p>付款后，请把平板交给摊主</p>
+          {takeOver}
+        </footer>}
       </div>
 
       {pinMode && isPendingOrder && <Modal title={pinMode === 'price' ? '确认改价权限' : typeof pinMode === 'object' ? '切换收款方式' : '摊主接手'} className="handoff-unlock">
