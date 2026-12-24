@@ -1003,9 +1003,10 @@ function orderQuery(filter: OrderFilter) {
   }
   const keyword = filter.keyword?.trim();
   if (keyword) {
-    if (/^[#＃]\s*\d+$/.test(keyword)) {
+    const pickup = keyword.normalize('NFKC').match(/^#\s*(\d+)$/);
+    if (pickup) {
       where.push('o.human_readable_number = ?');
-      params.push(Number(keyword.slice(1)));
+      params.push(Number(pickup[1]));
     } else {
       where.push(`(CAST(o.human_readable_number AS TEXT) LIKE ? ESCAPE '!'
         OR EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND
@@ -1029,6 +1030,7 @@ export async function listOrders(filter: OrderFilter = {}): Promise<Order[]> {
 
 export interface OrderSummary extends Order {
   item_summary: string;
+  item_skus: string;
   payment_method_name: string;
 }
 
@@ -1038,6 +1040,7 @@ export async function listOrderSummaries(filter: OrderFilter = {}): Promise<Orde
   return ex().read<OrderSummary>(
     `SELECT o.*,
       COALESCE((SELECT GROUP_CONCAT(oi.product_name_snapshot || CASE WHEN oi.variant_name_snapshot <> '默认规格' THEN ' · ' || oi.variant_name_snapshot ELSE '' END || ' ×' || oi.quantity, '、') FROM order_items oi WHERE oi.order_id = o.id), '') AS item_summary,
+      COALESCE((SELECT GROUP_CONCAT(oi.sku_snapshot, char(10)) FROM order_items oi WHERE oi.order_id = o.id), '') AS item_skus,
       COALESCE((SELECT p.method_name_snapshot FROM payments p WHERE p.order_id = o.id LIMIT 1),
                o.planned_method_name_snapshot, CASE WHEN o.total_minor = 0 THEN '零元发放' ELSE '未指定' END) AS payment_method_name
      ${sql}`, params

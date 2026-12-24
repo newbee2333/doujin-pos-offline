@@ -80,13 +80,18 @@ export default function StaffPendingPage() {
     () => toQueue(orders.data ?? []).filter(o => o.id !== receipt?.order.id),
     [orders.data, receipt]
   );
-  const keyword = search.trim().toLowerCase();
+  const keyword = search.trim().normalize('NFKC').toLowerCase();
   const matches = useMemo(() => {
     if (!keyword) return queue;
-    const number = keyword.replace(/^[#＃]\s*/, '');
-    return queue.filter(o => /^\d+$/.test(number)
-      ? o.human_readable_number === Number(number)
-      : o.item_summary.toLowerCase().includes(keyword));
+    const pickup = keyword.match(/^#\s*(\d+)$/);
+    if (pickup) return queue.filter(o => o.human_readable_number === Number(pickup[1]));
+    // 纯数字也可能是商品编号。与取货号重合时列出两笔，交给摊主选择。
+    const numeric = /^\d+$/.test(keyword);
+    return queue.filter(o => {
+      const skus = o.item_skus.normalize('NFKC').toLowerCase();
+      if (numeric) return o.human_readable_number === Number(keyword) || skus.split('\n').includes(keyword);
+      return skus.includes(keyword) || o.item_summary.normalize('NFKC').toLowerCase().includes(keyword);
+    });
   }, [queue, keyword]);
 
   // 只在首次打开时自动选最早一笔。处理完、指定订单失效时都不能直接切到另一笔可收款的订单。

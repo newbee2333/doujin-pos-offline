@@ -15,12 +15,22 @@ export const useOffline = create<OfflineState>(() => ({
 let registration: ServiceWorkerRegistration | undefined;
 const change = useOffline.setState;
 
+// 发布切换时，缺少的资源有时会返回状态码为 200 的首页。
+function validAsset(path: string, response?: Response) {
+  if (response?.status !== 200) return false;
+  const mime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+  if (path.endsWith('.wasm')) return mime === 'application/wasm';
+  if (path.endsWith('.css')) return mime === 'text/css';
+  return mime === 'text/javascript' || mime === 'application/javascript';
+}
+
 // Workbox 用带版本号的静态资源路径作键。只补本页构建清单中的文件，不覆盖入口和其他版本。
 async function restoreAsset(cache: Cache, path: string) {
-  const response = await fetch(path, { cache: 'reload' });
-  const mime = response.headers.get('content-type') ?? '';
-  const expected = path.endsWith('.wasm') ? 'application/wasm' : path.endsWith('.css') ? 'text/css' : 'javascript';
-  if (response.status !== 200 || response.url !== new URL(path, location.origin).href || !mime.includes(expected)) {
+  // 单用 cache: 'reload' 仍会被当前的 Service Worker 拦截，取回同一份坏文件。
+  const url = new URL(path, location.origin);
+  url.searchParams.set('pos-repair', String(Date.now()));
+  const response = await fetch(url, { cache: 'no-store', redirect: 'error' });
+  if (response.url !== url.href || !validAsset(path, response)) {
     throw new Error('离线文件下载失败');
   }
   await cache.put(path, response);
@@ -37,14 +47,14 @@ async function checkFiles(repair = false) {
         if (!key.startsWith('workbox-precache')) continue;
         const cache = await caches.open(key);
         const keys = await cache.keys();
-        const paths = new Set(keys.map(req => new URL(req.url).pathname));
         // 新版等待接管时，同一个缓存中可能有两份入口。当前页也必须能离线重开。
         const entries = keys.filter(req => new URL(req.url).pathname === '/index.html');
         const pages = await Promise.all(entries.map(async req => (await cache.match(req))?.text()));
         if (!pages.some(html => html?.includes(release))) continue;
-        const missing = files.filter(path => !paths.has(path));
-        if (missing.length && !repair) continue;
-        for (const path of missing) await restoreAsset(cache, path);
+        const valid = await Promise.all(files.map(async path => validAsset(path, await cache.match(path))));
+        const broken = files.filter((_, i) => !valid[i]);
+        if (broken.length && !repair) continue;
+        for (const path of broken) await restoreAsset(cache, path);
         change({ status: 'ready' });
         return;
       }

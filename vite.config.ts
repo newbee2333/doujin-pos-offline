@@ -1,6 +1,7 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -126,12 +127,17 @@ function userManualPlugin(): Plugin {
   };
 }
 
+let buildDir: string;
+
 export default defineConfig({
   plugins: [
     userManualPlugin(),
     {
       name: 'offline-release',
       apply: 'build',
+      configResolved(config) {
+        buildDir = path.resolve(config.root, config.build.outDir);
+      },
       // 页面与离线检查共用构建后的文件名，包括单独打包的报表和数据库文件。
       transformIndexHtml(_html, { bundle }) {
         const files = Object.keys(bundle ?? {}).filter(name => /^assets\/.*\.(js|css|wasm)$/.test(name));
@@ -162,6 +168,16 @@ export default defineConfig({
       workbox: {
         clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,svg,png,woff2,wasm}'],
+        // 下载到旧入口或首页占位内容时，阻止更新接管，保留能用的离线版本。
+        manifestTransforms: [entries => {
+          for (const entry of entries) {
+            if (entry.url === 'index.html' || entry.url.startsWith('assets/')) {
+              const bytes = fs.readFileSync(path.join(buildDir, entry.url));
+              entry.integrity = 'sha256-' + createHash('sha256').update(bytes).digest('base64');
+            }
+          }
+          return { manifest: entries };
+        }],
         maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
         navigateFallback: '/index.html'
       },

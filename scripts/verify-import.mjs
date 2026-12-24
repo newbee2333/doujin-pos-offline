@@ -137,6 +137,30 @@ try {
     if (textB.includes('导入验证展')) ok('全新环境导入成功，展会数据已恢复');
     else if (/这不是 Doujin POS|校验未通过|更高版本/.test(textB)) fail('导入被拒绝', textB.slice(0, 200));
     else fail('导入结果不明确', textB.replace(/\n+/g, ' | ').slice(0, 260));
+    // 模拟发布期间数据库组件被缓存成了首页。补齐后必须能断网重开原账本。
+    if (await pageB.locator('meta[name="offline-assets"]').count()) {
+      await pageB.getByText('离线可用', { exact: true }).first().waitFor();
+      await pageB.getByRole('link', { name: '查看离线状态和更新' }).click();
+      await pageB.evaluate(async () => {
+        const wasm = document.querySelector('meta[name="offline-assets"]').content.split(' ').find(f => f.endsWith('.wasm'));
+        for (const name of await caches.keys()) {
+          const cache = await caches.open(name);
+          if (!await cache.match(wasm)) continue;
+          await cache.put(wasm, new Response('<html></html>', { headers: { 'Content-Type': 'text/html' } }));
+          window.dispatchEvent(new Event('focus'));
+          return;
+        }
+        throw new Error('找不到离线数据库组件');
+      });
+      await pageB.getByRole('button', { name: '重新下载离线文件' }).click();
+      await pageB.getByRole('button', { name: '检查更新' }).waitFor();
+      await ctxB.setOffline(true);
+      await pageB.goto(BASE, { waitUntil: 'domcontentloaded' });
+      await pageB.locator('.pin-keys').waitFor();
+      await enterPin(pageB);
+      await pageB.getByText('导入验证展', { exact: true }).first().waitFor();
+      ok('识别并补齐下载错误的文件，断网重开仍能看到恢复的展会');
+    }
     await ctxB.close();
   }
 

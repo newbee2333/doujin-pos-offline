@@ -140,6 +140,11 @@ try {
   await page.locator('.recent-orders tr').filter({ hasText: '春天的声音' }).getByRole('button', { name: '去收款' }).click();
   await page.locator('.queue-item.active').waitFor();
   assert.match(await page.locator('.queue-item.active .queue-no').innerText(), /#4/);
+  const pendingSearch = page.getByRole('searchbox', { name: '查找待付款订单' });
+  await pendingSearch.fill('book-1');
+  await page.getByText('取货号 #2', { exact: true }).waitFor();
+  await pendingSearch.fill('＃４');
+  await page.getByText('取货号 #4', { exact: true }).waitFor();
   await nav('/');
   await page.locator('.recent-orders tr').filter({ hasText: '春日来信' }).getByRole('button', { name: '查看详情' }).click();
   await page.getByRole('dialog').waitFor();

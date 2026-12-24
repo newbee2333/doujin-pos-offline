@@ -1185,7 +1185,7 @@ button.pick-row b { font-size: 20px; white-space: nowrap; }
 .collect-title h2 small { font-size: 14px; font-weight: 450; margin-left: 10px; color: var(--ink-3); }
 .edit-price { min-height: 44px; padding: 6px 12px; font-size: 15px; }
 .collect .payment-choices, .collect .method-select { margin-block: 4px 8px; }
-.collect .payment-choices button[aria-pressed=true], .cash-quick-row button[aria-pressed=true] {
+.cash-quick-row button[aria-pressed=true] {
   color: var(--ink); border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); background: var(--surface-2);
 }
 .cash-entry {
@@ -1839,17 +1839,38 @@ html.standalone-safe-frame {
 .checkout-label { font-size: 15px; font-weight: 650; }
 .payment-choices { display: grid; grid-auto-columns: minmax(0,1fr); grid-auto-flow: column; gap: 10px; }
 .payment-choices button, .method-select {
-  border-color: var(--line-strong); font-size: 16px; font-weight: 550;
+  position: relative; border-color: var(--line-strong); font-size: 16px; font-weight: 550;
   border-radius: 10px; min-height: 50px; min-width: 0; padding: 5px 8px;
 }
+.method-select option { background: var(--surface); color: var(--ink); }
+[data-payment=alipay] {
+  --pay-ink: #075cb6; --pay-tint: #eaf4ff; --pay-edge: #80b9f8; --pay-fill: #0968d8;
+}
+[data-payment=wechat] {
+  --pay-ink: #056b3b; --pay-tint: #e6f9ef; --pay-edge: #76cfa1; --pay-fill: #067846;
+}
+[data-payment=cash] {
+  --pay-ink: #854508; --pay-tint: #fff4dd; --pay-edge: #eab354; --pay-fill: #ffbf48; --pay-on-fill: #4a2800;
+}
+[data-theme=dark] [data-payment=alipay] { --pay-ink: #92caff; --pay-tint: #142f50; --pay-edge: #427ab9; }
+[data-theme=dark] [data-payment=wechat] { --pay-ink: #80e6b2; --pay-tint: #10392f; --pay-edge: #318969; }
+[data-theme=dark] [data-payment=cash] { --pay-ink: #ffd084; --pay-tint: #412d18; --pay-edge: #ac7835; }
+.payment-choices button[data-payment], .method-select[data-payment] {
+  color: var(--pay-ink); border-color: var(--pay-edge); background: var(--pay-tint);
+}
+.payment-choices button[data-payment][aria-pressed=false]:enabled:hover { border-color: var(--pay-ink); }
 .side-cart-footer .payment-choices { gap: 7px; }
 .side-cart-footer .payment-choices button { padding-inline: 5px; }
 .payment-choices span { line-height: 1.35; overflow-wrap: anywhere; }
 .payment-choices button[aria-pressed=true] {
-  border-color: var(--accent); background: var(--accent-soft); color: var(--accent);
-  box-shadow: inset 0 0 0 1px currentColor; font-weight: 650;
+  border-color: var(--pay-fill,var(--accent-fill)); background: var(--pay-fill,var(--accent-fill));
+  color: var(--pay-on-fill,white); font-weight: 650;
 }
-.payment-choices button:has(~ button:nth-child(3)) .ui-icon, .payment-choices button:nth-child(3) .ui-icon { display: none; }
+.payment-choices:has(button:nth-child(3)) button[aria-pressed=false] .ui-icon { display: none; }
+.payment-choices:has(button:nth-child(3)) button[aria-pressed=true] .ui-icon {
+  position: absolute; top: -6px; right: 2px; stroke-width: 2.6;
+  color: var(--pay-ink,var(--accent)); background: var(--surface); border-radius: 50%;
+}
 .submit-order.primary, .ticket-go.primary {
   font-size: 18px; font-weight: 700; border-radius: 13px; min-height: 56px; margin: 2px 0 0;
 }
