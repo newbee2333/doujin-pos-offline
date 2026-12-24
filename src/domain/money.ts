@@ -9,8 +9,14 @@ export const CURRENCY_LABEL: Record<Currency, string> = {
 
 /** 把用户输入的字符串精确解析为最小单位整数。禁止浮点。 */
 export function parseAmountToMinor(input: string, currency: Currency): number {
-  const raw = String(input ?? '').trim().replace(/[,，\s]/g, '');
-  if (raw === '') throw new Error('请填写金额');
+  const value = String(input ?? '').trim()
+    .replace(/[０-９]/g, d => String(d.charCodeAt(0) - 0xff10))
+    .replace(/，/g, ',').replace(/．/g, '.');
+  if (!value) throw new Error('请填写金额');
+  if (value.includes(',') && !/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(value)) {
+    throw new Error(currency === 'JPY' ? '日元金额请填整数，例如 1200' : '金额请用小数点分隔元和角分，例如 3.50');
+  }
+  const raw = value.replace(/,/g, '');
   if (currency === 'JPY') {
     if (!/^\d+$/.test(raw)) throw new Error('日元金额请填整数，不带小数');
     const v = Number(raw);
@@ -18,7 +24,7 @@ export function parseAmountToMinor(input: string, currency: Currency): number {
     return v;
   }
   if (!/^\d+(\.\d{1,2})?$/.test(raw)) {
-    throw new Error('人民币金额格式不正确，最多两位小数');
+    throw new Error('金额最多填两位小数，例如 12.50');
   }
   const [intPart, fracPart = ''] = raw.split('.');
   const minor = Number(intPart) * 100 + Number(fracPart.padEnd(2, '0'));
@@ -37,12 +43,8 @@ export function minorToInput(minor: number, currency: Currency): string {
 /**
  * 只格式化数字部分（带 ¥ 符号），不带币种代码。
  *
- * 给「币种在同一个页面上已经显著写过一次」的地方用 —— 目前只有游客菜单卡片：
- * 一屏六张卡各重复一遍 CNY 是纯噪音，而卡片上又要塞下「金额 + 加购按钮」一行，
- * 那 30px 就是压垮它的最后一根稻草。菜单页顶部写明币种，卡片只留 ¥120.00。
- *
- * ⚠️ 除此之外一律用 formatMoney —— ¥ 同时是人民币和日元的符号，
- * 单看一个 ¥120.00 分不出是哪一种。
+ * 同一张菜单、领货券或同一组报表已标明币种时共用。人民币保留两位小数。
+ * 独立显示的金额用 formatMoney，避免混淆人民币和日元。
  */
 export function formatAmountOnly(minor: number, currency: Currency): string {
   const symbol = '¥';
@@ -50,6 +52,11 @@ export function formatAmountOnly(minor: number, currency: Currency): string {
   const abs = Math.abs(minor);
   if (currency === 'JPY') return `${sign}${symbol}${groupDigits(abs)}`;
   return `${sign}${symbol}${groupDigits(Math.floor(abs / 100))}.${String(abs % 100).padStart(2, '0')}`;
+}
+
+/** 同一块菜单或领货券的标题处标明币种，明细可省略整元末尾的 .00。 */
+export function counterAmount(minor: number, currency: Currency): string {
+  return formatAmountOnly(minor, currency).replace(/\.00$/, '');
 }
 
 /** 展示用金额。必须显示币种，不能只显示 ¥。 */

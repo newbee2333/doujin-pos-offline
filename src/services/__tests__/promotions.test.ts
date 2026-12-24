@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import ExcelJS from 'exceljs';
 import { createTestDatabase, openFromBytes, type TestDatabase } from '../../db/test-executor';
 import { buildMigrationSteps } from '../../db/bootstrap';
 import { INVARIANT_CHECKS } from '../../db/invariants';
@@ -62,7 +63,14 @@ describe('优惠业务与恢复', () => {
     expect((await getProductRanking(eventId))).toMatchObject([{ product_name: '原商品名', units: 3, amount_minor: 12000 }]);
     expect(await getDashboard(eventId)).toMatchObject({ salesMinor: 12000, discountMinor: 3000, listSalesMinor: 15000 });
     await invariant();
-    const report = await collectReport(eventId); const book = await createReportWorkbook(report); expect((await book.xlsx.writeBuffer()).byteLength).toBeGreaterThan(1000);
+    const book = await createReportWorkbook(await collectReport(eventId));
+    const readBack = new ExcelJS.Workbook();
+    await readBack.xlsx.load(await book.xlsx.writeBuffer());
+    expect(readBack.getWorksheet('营业总览')!.getCell('A6').value).toBe(120);
+    const sales = readBack.getWorksheet('商品销售')!;
+    const entries = sales.getRows(6, sales.rowCount - 5) ?? [];
+    expect(entries.map(row => [row.getCell(1).value, row.getCell(4).value, row.getCell(5).value]))
+      .toEqual([['原商品名', 3, 120]]);
     await recordRefund({ orderId: sale.orderId, paymentMethodId: cashId, reason: '整单退款', returns: { [variantId]: 3 } });
     expect((await getDashboard(eventId)).netSalesMinor).toBe(0); expect((await getProductRanking(eventId))[0].refund_order_count).toBe(1);
     const restored = await openFromBytes(db.exportBytes()); bindExecutor(restored.executor); await invariant(); restored.close(); bindExecutor(db.executor);

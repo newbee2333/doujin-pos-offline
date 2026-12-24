@@ -88,9 +88,9 @@ try {
       timeout: 60000
     });
 
-    // 全新档案会先落到首启引导页「准备本地数据库」，不点掉就永远到不了 PIN。
+    // 全新档案会先落到首启引导页「从空白开始」，不点掉就永远到不了 PIN。
     await page.waitForTimeout(800);
-    const setupBtn = page.locator('button:text-is("建立新的空数据库")');
+    const setupBtn = page.locator('button:text-is("从空白开始")');
     if (await setupBtn.count()) {
       await setupBtn.first().click();
       await page.waitForTimeout(2500);

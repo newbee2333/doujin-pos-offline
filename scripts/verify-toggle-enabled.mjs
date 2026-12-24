@@ -145,7 +145,7 @@ try {
   /* ---------------------------------------------- 种数据 */
   await page.goto(BASE, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(4500);
-  const setup = page.locator('button:text-is("建立新的空数据库")');
+  const setup = page.locator('button:text-is("从空白开始")');
   if (await setup.count()) {
     await setup.first().click();
     await page.waitForTimeout(2400);
@@ -293,7 +293,7 @@ try {
 
   /* ============================================ E. 下架后游客菜单里确实看不到 */
   {
-    const payCard = page.locator('.card').filter({ hasText: '支付方式' }).first();
+    const payCard = page.locator('.card').filter({ hasText: '收款方式' }).first();
     const cashRow = payCard.locator('.row').filter({ hasText: '现金' }).first();
     if (await cashRow.count()) {
       for (const cb of await cashRow.locator('input[type="checkbox"]').all()) {
@@ -304,7 +304,7 @@ try {
     await page.getByRole('button', { name: '开场', exact: true }).click();
     await page.waitForTimeout(1600);
     const badge = await page.locator('.badge').first().innerText();
-    check('展会已开场（否则游客菜单是空的，下一条测不了）', /进行中/.test(badge), badge.replace(/\s+/g, ' '));
+    check('展会已开场（否则游客菜单是空的，下一条测不了）', /营业中/.test(badge), badge.replace(/\s+/g, ' '));
 
     await page.goto(`${BASE}/kiosk`, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(2200);

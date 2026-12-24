@@ -181,14 +181,31 @@ export interface ProductInput {
   sku?: string | null;
 }
 
-export async function createProduct(input: ProductInput): Promise<{ productId: string; variantId: string }> {
+/** 商品资料、规格编号和套装内容随同一次保存一起提交。 */
+interface ProductEdits {
+  variants?: Array<{ id: string; name: string; sku: string | null }>;
+  bundle?: { variantId: string; components: BundleComponentInput[] };
+}
+
+async function writeProduct(steps: Step[]) {
+  try {
+    await ex().tx(steps);
+  } catch (e) {
+    if (/idx_variants_sku|product_variants\.sku/.test(String(e))) {
+      throw new DomainError('这个商品编号已在使用，请换一个或留空');
+    }
+    throw e;
+  }
+}
+
+export async function createProduct(input: ProductInput, components?: BundleComponentInput[]): Promise<{ productId: string; variantId: string }> {
   const name = input.name.trim();
   if (!name) throw new DomainError('商品名称不能为空');
   const productId = newId();
   const variantId = newId();
   const now = nowIso();
-  try {
-    await ex().tx([
+  const parts = components ? await bundleSteps(variantId, components) : [];
+  await writeProduct([
       {
         t: 'run',
         sql: `INSERT INTO products (id, name, short_name, description, category_id, fandom, tags, type,
@@ -215,20 +232,16 @@ export async function createProduct(input: ProductInput): Promise<{ productId: s
         t: 'run',
         sql: 'INSERT INTO product_variants (id, product_id, name, sku, archived, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, 0, 0, ?, ?)',
         params: [variantId, productId, (input.variantName ?? '默认规格').trim() || '默认规格', input.sku?.trim() || null, now, now]
-      }
-    ]);
-  } catch (e) {
-    if (String(e).includes('UNIQUE') || String(e).includes('idx_variants_sku')) {
-      throw new DomainError('SKU 在全库必须唯一，该 SKU 已被其他规格使用');
-    }
-    throw e;
-  }
+      },
+      ...parts
+  ]);
   return { productId, variantId };
 }
 
 export async function updateProduct(
   id: string,
-  patch: Partial<Omit<Product, 'id' | 'created_at' | 'updated_at'>> & { type?: ProductType }
+  patch: Partial<Omit<Product, 'id' | 'created_at' | 'updated_at'>> & { type?: ProductType },
+  edits: ProductEdits = {}
 ): Promise<void> {
   const current = await ex().readOne<Product>('SELECT * FROM products WHERE id = ?', [id]);
   if (!current) throw new DomainError('商品不存在');
@@ -260,14 +273,33 @@ export async function updateProduct(
     const v = (patch as Record<string, unknown>)[key];
     if (v !== undefined) fields.push([col, typeof v === 'string' && key === 'name' ? (v as string).trim() : v]);
   }
-  if (!fields.length) return;
-  await ex().tx([
-    {
-      t: 'run',
-      sql: `UPDATE products SET ${fields.map(([c]) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`,
-      params: [...fields.map(([, v]) => v as string | number | null), nowIso(), id]
-    }
-  ]);
+  const steps: Step[] = [];
+  if (fields.length) steps.push({
+    t: 'run',
+    sql: `UPDATE products SET ${fields.map(([c]) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`,
+    params: [...fields.map(([, v]) => v as string | number | null), nowIso(), id],
+    expectChanges: 1
+  });
+  const variants = edits.variants ?? [];
+  // 多规格的旧商品允许一次交换两个编号，其他商品的编号仍受唯一性约束。
+  for (const v of variants) {
+    steps.push({ t: 'run', sql: 'UPDATE product_variants SET sku = NULL WHERE id = ? AND product_id = ?', params: [v.id, id], expectChanges: 1 });
+  }
+  for (const v of variants) {
+    steps.push({
+      t: 'run', sql: 'UPDATE product_variants SET name = ?, sku = ?, updated_at = ? WHERE id = ? AND product_id = ?',
+      params: [v.name.trim() || '默认规格', v.sku?.trim() || null, nowIso(), v.id, id], expectChanges: 1
+    });
+  }
+  if (edits.bundle) {
+    steps.push({
+      t: 'assert',
+      sql: 'SELECT COUNT(*) FROM product_variants WHERE id = ? AND product_id = ?',
+      params: [edits.bundle.variantId, id], equals: 1, message: '套装规格有变动，请重新打开商品'
+    });
+    steps.push(...await bundleSteps(edits.bundle.variantId, edits.bundle.components));
+  }
+  if (steps.length) await writeProduct(steps);
 }
 
 export async function setProductArchived(id: string, archived: boolean): Promise<void> {
@@ -298,16 +330,16 @@ async function productHasTypeBlockers(productId: string): Promise<string | null>
     )
   ]);
   if (Number(directOrder?.c ?? 0) > 0 || Number(compOrder?.c ?? 0) > 0) {
-    return '该商品已产生订单，不能直接变更库存语义类型，请新建商品';
+    return '这款商品已有订单。如果要更换库存类型，请另建商品';
   }
   if (Number(invTx?.c ?? 0) > 0) {
-    return '该商品已有库存流水，不能直接变更库存语义类型，请新建商品';
+    return '这款商品已有库存记录。如果要更换库存类型，请另建商品';
   }
   if (Number(asComponent?.c ?? 0) > 0) {
-    return '该商品正被组合套装作为成分引用，不能变更库存语义类型';
+    return '套装还在使用这款商品，请先从套装中移除，再改库存类型';
   }
   if (Number(asBundle?.c ?? 0) > 0) {
-    return '该套装已配置成分，不能直接变更库存语义类型，请新建商品';
+    return '这款套装已经选了单品。如果要更换库存类型，请另建商品';
   }
   return null;
 }
@@ -330,7 +362,7 @@ export async function createVariant(productId: string, name: string, sku?: strin
     ]);
   } catch (e) {
     if (String(e).includes('UNIQUE') || String(e).includes('idx_variants_sku')) {
-      throw new DomainError('SKU 在全库必须唯一，该 SKU 已被其他规格使用');
+      throw new DomainError('这个商品编号已在使用，请换一个或留空');
     }
     throw e;
   }
@@ -361,7 +393,7 @@ export async function updateVariant(
     await ex().tx(steps);
   } catch (e) {
     if (String(e).includes('UNIQUE') || String(e).includes('idx_variants_sku')) {
-      throw new DomainError('SKU 在全库必须唯一，该 SKU 已被其他规格使用');
+      throw new DomainError('这个商品编号已在使用，请换一个或留空');
     }
     throw e;
   }
@@ -381,12 +413,16 @@ export async function setBundleComponents(
   bundleVariantId: string,
   components: BundleComponentInput[]
 ): Promise<void> {
-  if (!components.length) throw new DomainError('套装至少需要一个成分');
+  await ex().tx(await bundleSteps(bundleVariantId, components));
+}
+
+async function bundleSteps(bundleVariantId: string, components: BundleComponentInput[]): Promise<Step[]> {
+  if (!components.length) throw new DomainError('请至少选一款商品加入套装');
   const seen = new Set<string>();
   for (const c of components) {
-    if (!Number.isInteger(c.quantity) || c.quantity <= 0) throw new DomainError('成分数量必须为正整数');
+    if (!Number.isSafeInteger(c.quantity) || c.quantity <= 0) throw new DomainError('每套的单品数量至少为 1 件，请填整数');
     if (c.component_variant_id === bundleVariantId) throw new DomainError('套装不能包含自己');
-    if (seen.has(c.component_variant_id)) throw new DomainError('同一成分请合并为一条');
+    if (seen.has(c.component_variant_id)) throw new DomainError('商品已在套装中，请直接修改件数');
     seen.add(c.component_variant_id);
   }
   const rows = await ex().read<{ id: string; type: ProductType }>(
@@ -394,9 +430,9 @@ export async function setBundleComponents(
      WHERE v.id IN (${components.map(() => '?').join(',')})`,
     components.map((c) => c.component_variant_id)
   );
-  if (rows.length !== components.length) throw new DomainError('存在不存在的规格');
+  if (rows.length !== components.length) throw new DomainError('有商品已被删除，请重新选择');
   const bad = rows.filter((r) => r.type !== 'normal');
-  if (bad.length) throw new DomainError('套装成分只能是普通库存商品');
+  if (bad.length) throw new DomainError('套装只能添加「普通库存」商品');
 
   const steps: Step[] = [
     { t: 'run', sql: 'DELETE FROM bundle_components WHERE bundle_variant_id = ?', params: [bundleVariantId] }
@@ -408,7 +444,7 @@ export async function setBundleComponents(
       params: [bundleVariantId, c.component_variant_id, c.quantity]
     });
   }
-  await ex().tx(steps);
+  return steps;
 }
 
 export function getBundleComponents(bundleVariantId: string): Promise<BundleComponent[]> {

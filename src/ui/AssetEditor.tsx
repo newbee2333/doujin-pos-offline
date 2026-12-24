@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react';
-import { useAssetUrl } from './components';
-import { formatBytes } from '../domain/image';
-import { ErrorBox } from './components';
+import { errorMessage } from '../store';
+import { ErrorBox, useAssetUrl } from './components';
 
 /**
  * 资源选择控件。
@@ -24,7 +23,6 @@ export default function AssetEditor({
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(null);
 
   return (
     <div>
@@ -71,12 +69,10 @@ export default function AssetEditor({
             if (!f) return;
             setBusy(true);
             setError(null);
-            setNote(null);
             try {
               await onPick(f);
-              setNote(`已读取 ${formatBytes(f.size)}`);
             } catch (err) {
-              setError(err instanceof Error ? err.message : String(err));
+              setError(errorMessage(err, '无法读取图片，请换一张。'));
             } finally {
               setBusy(false);
               if (inputRef.current) inputRef.current.value = '';
@@ -84,7 +80,7 @@ export default function AssetEditor({
           }}
         />
         <button className="small" disabled={busy} onClick={() => inputRef.current?.click()}>
-          {busy ? '处理中…' : '选择图片'}
+          {busy && <span className="spinner" />}选择图片
         </button>
         {assetId ? (
           <button className="small ghost" onClick={() => onChange(null)}>
@@ -92,8 +88,7 @@ export default function AssetEditor({
           </button>
         ) : null}
       </div>
-      {lossless ? <div className="tiny muted">收款码保持原始清晰度，不做压缩或缩放。</div> : null}
-      {note ? <div className="tiny muted">{note}</div> : null}
+      {lossless && assetId && <div className="tiny muted">请用另一部手机试扫，核对收款人。</div>}
       <ErrorBox message={error} />
     </div>
   );

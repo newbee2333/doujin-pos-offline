@@ -57,7 +57,7 @@ try {
 
     await page.goto(BASE, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(4000);
-    const setup = page.locator('button:text-is("建立新的空数据库")');
+    const setup = page.locator('button:text-is("从空白开始")');
     if (await setup.count()) {
       await setup.first().click();
       await page.waitForTimeout(2000);

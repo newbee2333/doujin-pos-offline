@@ -61,8 +61,8 @@ describe('营业报表 Excel', () => {
     expect(get('销售额')).toBe(24690 / factor);
     expect(get('净销售额')).toBe(12345 / factor);
     expect(get('退款额')).toBe(12345 / factor);
-    expect(get('纠错金额')).toBe(12345 / factor);
-    expect(get('理论钱箱')).toBe(-37035 / factor);
+    expect(get('已撤销金额')).toBe(12345 / factor);
+    expect(get('账面现金')).toBe(-37035 / factor);
     expect(get('最近盘点现金')).toBeNull();
     expect(data.tables.find(t => t.name === '库存')!.rows[0].slice(3)).toEqual(['在场', 20, 19, 1, 18]);
     const workbook = await createReportWorkbook(data);
@@ -91,9 +91,9 @@ describe('营业报表 Excel', () => {
     expect(readBack.getWorksheet('营业总览')!.getCell('F20').value).toBe('未结算');
     expect(items.autoFilter).toBeTruthy();
     const orders = readBack.getWorksheet('订单')!;
-    expect(orders.getCell('B6').value).toBe('已成交');
+    expect(orders.getCell('B6').value).toBe('已完成');
     expect(orders.getCell('B7').value).toBe('已退款');
-    expect(orders.getCell('B8').value).toBe('已纠错');
+    expect(orders.getCell('B8').value).toBe('已撤销');
     expect(orders.getCell('D8').value).toBe(0);
     expect(orders.getCell('H6').value).toBeInstanceOf(Date);
     for (const sheet of readBack.worksheets) sheet.eachRow(row => row.eachCell(cell => expect(cell.type).not.toBe(ExcelJS.ValueType.Formula)));

@@ -44,7 +44,7 @@ export function adjustedUnit(base: number, adjustment?: PriceAdjustment): number
   if (!adjustment) return base;
   amount(adjustment.value);
   if (adjustment.kind === 'price') {
-    if (adjustment.value > base) throw new Error('优惠价不能高于当前参考价');
+    if (adjustment.value > base) throw new Error('优惠价不能高于改价前的单价');
     return adjustment.value;
   }
   if (adjustment.kind !== 'rate' || adjustment.value > 10000) throw new Error('折扣应在 0 至 10 折之间');
@@ -58,7 +58,7 @@ export function automaticUnit(base: number, adjustment?: PriceAdjustment): numbe
 export function allocate(total: number, weights: { id: string; value: number }[]): number[] {
   amount(total);
   const sum = weights.reduce((s, w) => amount(s + amount(w.value)), 0);
-  if (total > sum) throw new Error('优惠不能超过可分摊金额');
+  if (total > sum) throw new Error('优惠不能超过参加优惠的商品总额');
   if (!sum) return weights.map(() => 0);
   const denominator = BigInt(sum);
   const parts = weights.map((w, index) => {
@@ -77,9 +77,10 @@ export function validateRules(rules: PromotionRules): void {
   let previous = -1, previousReduction = 0;
   for (const tier of [...rules.tiers].sort((a, b) => a.threshold - b.threshold)) {
     amount(tier.threshold); amount(tier.reduction);
-    if (tier.threshold <= 0 || tier.threshold === previous || tier.reduction > tier.threshold || tier.reduction < previousReduction) {
-      throw new Error('满减门槛必须为不同的正数，减免不能超过门槛，且高档减免不能少于低档');
-    }
+    if (tier.threshold <= 0) throw new Error('满减门槛要大于 0');
+    if (tier.threshold === previous) throw new Error('有两档满减的门槛一样，请修改其中一档');
+    if (tier.reduction > tier.threshold) throw new Error('减免金额不能超过这一档的门槛');
+    if (tier.reduction < previousReduction) throw new Error('满减门槛更高时，减免金额不能比上一档少');
     previous = tier.threshold; previousReduction = tier.reduction;
   }
   for (const adjustment of Object.values(rules.prices)) {
@@ -90,7 +91,7 @@ export function validateRules(rules: PromotionRules): void {
 export function priceOrder(lines: PriceLine[], tiers: PromotionRules['tiers'], manual?: OrderAdjustment): Quote {
   const ids = new Set<string>();
   const result: PricedLine[] = lines.map(l => {
-    if (!l.lineId || ids.has(l.lineId)) throw new Error('商品明细标识重复');
+    if (!l.lineId || ids.has(l.lineId)) throw new Error('有商品重复计价，请重新核对订单');
     ids.add(l.lineId);
     if (amount(l.quantity) === 0) throw new Error('商品数量必须大于零');
     amount(l.listUnit); amount(l.autoUnit);
@@ -110,7 +111,7 @@ export function priceOrder(lines: PriceLine[], tiers: PromotionRules['tiers'], m
   if (manual) {
     amount(manual.value);
     if (manual.kind === 'total') {
-      if (manual.value > afterThreshold) throw new Error('整单应收不能高于自动计算金额');
+      if (manual.value > afterThreshold) throw new Error('整单应收不能超过优惠后的合计金额');
       total = manual.value;
     } else if (manual.kind === 'rate') total = adjustedUnit(afterThreshold, { kind: 'rate', value: manual.value });
     else throw new Error('整单优惠格式不正确');

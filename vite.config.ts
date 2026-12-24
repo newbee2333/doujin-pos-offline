@@ -1,6 +1,7 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -111,28 +112,50 @@ function userManualPlugin(): Plugin {
     },
     load(id) {
       if (id !== virtualId) return null;
-      const md = fs.readFileSync(path.resolve(process.cwd(), 'README.md'), 'utf8');
+      const manual = path.resolve(process.cwd(), 'README.md');
+      this.addWatchFile(manual);
+      const md = fs.readFileSync(manual, 'utf8');
       return `export default ${JSON.stringify(mdToHtml(md))};`;
     },
     handleHotUpdate(ctx) {
       if (ctx.file.endsWith('README.md')) {
+        const module = ctx.server.moduleGraph.getModuleById(virtualId);
+        if (module) ctx.server.moduleGraph.invalidateModule(module);
         ctx.server.ws.send({ type: 'full-reload' });
       }
     }
   };
 }
 
+let buildDir: string;
+
 export default defineConfig({
   plugins: [
     userManualPlugin(),
+    {
+      name: 'offline-release',
+      apply: 'build',
+      configResolved(config) {
+        buildDir = path.resolve(config.root, config.build.outDir);
+      },
+      // 页面与离线检查共用构建后的文件名，包括单独打包的报表和数据库文件。
+      transformIndexHtml(_html, { bundle }) {
+        const files = Object.keys(bundle ?? {}).filter(name => /^assets\/.*\.(js|css|wasm)$/.test(name));
+        return [{ tag: 'meta', attrs: { name: 'offline-assets', content: files.map(name => '/' + name).join(' ') } }];
+      },
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: '_headers', source: fs.readFileSync('deploy/_headers.netlify') });
+      }
+    },
     react(),
     VitePWA({
       registerType: 'prompt',
+      injectRegister: false,
       includeAssets: ['favicon.svg', 'icon.svg'],
       manifest: {
         name: 'Doujin POS 同人摊位电子菜单',
         short_name: 'Doujin POS',
-        description: '本地优先的离线同人展摊位电子菜单与 POS 系统',
+        description: '同人摊位电子菜单，支持离线点单、收款和盘点',
         lang: 'zh-CN',
         display: 'standalone',
         orientation: 'any',
@@ -143,7 +166,18 @@ export default defineConfig({
         ]
       },
       workbox: {
+        clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,svg,png,woff2,wasm}'],
+        // 下载到旧入口或首页占位内容时，阻止更新接管，保留能用的离线版本。
+        manifestTransforms: [entries => {
+          for (const entry of entries) {
+            if (entry.url === 'index.html' || entry.url.startsWith('assets/')) {
+              const bytes = fs.readFileSync(path.join(buildDir, entry.url));
+              entry.integrity = 'sha256-' + createHash('sha256').update(bytes).digest('base64');
+            }
+          }
+          return { manifest: entries };
+        }],
         maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
         navigateFallback: '/index.html'
       },

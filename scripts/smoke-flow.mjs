@@ -1,5 +1,5 @@
 /**
- * 端到端冒烟：建库 → 建展会 → 建商品 → 配价格库存 → 开场 → 摊主收银 → 核对库存。
+ * 端到端冒烟：建库 → 建展会 → 建商品 → 配价格库存 → 开场 → 顾客下单 → 摊主确认收款 → 核对库存。
  * 用 playwright 驱动系统 Edge，验证浏览器内 SQLite WASM / OPFS 路径与业务链路。
  */
 import { chromium } from 'playwright';
@@ -59,14 +59,8 @@ async function enterPin(page) {
 
 async function boot() {
   await page.goto(BASE, { waitUntil: 'networkidle' });
-  await page.waitForFunction(
-    () => /准备本地数据库|当前环境不能营业|Doujin POS/.test(document.body.innerText || ''),
-    { timeout: 45000 }
-  );
-  if (await page.getByRole('button', { name: '建立新的空数据库' }).count()) {
-    await page.getByRole('button', { name: '建立新的空数据库' }).click();
-    await page.waitForTimeout(600);
-  }
+  await page.getByRole('button', { name: '从空白开始', exact: true }).click({ timeout: 45000 });
+  await page.getByRole('heading', { name: '从一场展会开始' }).waitFor();
   // 首次进后台需要设置 PIN
   await page.goto(`${BASE}staff/events`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(700);
@@ -95,9 +89,8 @@ try {
   // 新建商品
   await gotoStaff('staff/products');
   await page.getByRole('button', { name: '新增商品' }).click();
-  await page.locator('.modal input').first().fill('冒烟本');
-  // 默认价格有自己的 placeholder；按序号取会填到「简称」那一格
-  await page.locator('.modal input[placeholder="0.00"]').first().fill('25.00');
+  await page.getByRole('dialog').getByLabel('名称', { exact: true }).fill('冒烟本');
+  await page.getByRole('dialog').getByLabel('默认价格', { exact: true }).fill('25.00');
   await page.locator('.modal').getByRole('button', { name: '创建' }).click();
   await page.waitForTimeout(800);
   if (await page.getByText('冒烟本').count()) ok('创建商品');
@@ -118,13 +111,9 @@ try {
   await stockInput.blur();
   await page.waitForTimeout(700);
 
-  // 启用现金支付：本场启用 + 模板启用（模板默认不启用）
-  const payCard = page.locator('div.card').filter({ hasText: '支付方式' }).last();
-  const cashRow = payCard.locator('div.row').filter({ hasText: '现金' }).first();
-  const boxes = cashRow.locator('input[type="checkbox"]');
-  const n = await boxes.count();
-  for (let i = 0; i < n; i++) await boxes.nth(i).check();
-  await page.waitForTimeout(700);
+  // 启用本场现金收款和密码确认
+  await page.getByRole('checkbox', { name: '现金', exact: true }).check();
+  await page.getByRole('checkbox', { name: '现金收款时验证密码' }).check();
 
   await page.getByRole('button', { name: '检查开场条件' }).click();
   await page.waitForTimeout(700);
@@ -137,8 +126,8 @@ try {
     await openBtn.click();
     await page.waitForTimeout(900);
   }
-  if ((await page.evaluate(() => document.body.innerText)).includes('进行中')) ok('展会开场');
-  else fail('展会开场', '状态未变为进行中');
+  if ((await page.evaluate(() => document.body.innerText)).includes('营业中')) ok('展会开场');
+  else fail('展会开场', '状态未变为营业中');
 
   // ── 顾客路径：游客菜单 → 购物车 → 结算 → 提交订单 → 订单页正常渲染 → 待付款收款 → 核对库存
   await page.goto(BASE + 'kiosk', { waitUntil: 'networkidle' });
@@ -147,14 +136,9 @@ try {
   if (await addBtn.count()) {
     await addBtn.click();
     await page.waitForTimeout(400);
-    if (await page.locator('.kiosk-side-cart').isVisible()) {
-      await page.locator('.kiosk-side-cart').getByRole('button', { name: '去结算', exact: true }).click();
-    } else {
-      await page.locator('.cart-bar button').first().click();
-      await page.waitForTimeout(900);
-      await page.getByRole('button', { name: '去结算' }).click();
-    }
-    await page.waitForTimeout(900);
+    const cart = page.getByRole('button', { name: '查看购物车' });
+    if (await cart.isVisible()) await cart.click();
+    await page.getByRole('button', { name: '现金', exact: true }).click();
     await page.getByRole('button', { name: /提交订单/ }).click();
     await page.waitForTimeout(1800);
     const orderText = await page.evaluate(() => (document.body.innerText || '').trim());
@@ -167,23 +151,23 @@ try {
     fail('游客下单', '菜单上没有可用的加入按钮');
   }
 
-  // 顾客下单后有一笔待收款订单；在待付款中用现金 ¥50 确认到账（找零 ¥25）
+  // 测试商品售价 25 元，顾客递来 30 元。
   await gotoStaff('staff/pending');
-  await page.waitForTimeout(900);
-  if (await page.getByRole('button', { name: '确认已收款' }).count()) {
-    const cashInput = page.locator('input[placeholder="0.00"]').last();
-    if (await cashInput.count()) {
-      await cashInput.fill('30.00');
-      await page.waitForTimeout(300);
-    }
-    await page.getByRole('button', { name: '确认已收款' }).first().click();
-    await page.waitForTimeout(1400);
-  }
-  if (!(await page.getByRole('button', { name: '确认已收款' }).count())) {
-    ok('待收款订单已确认到账');
-  } else {
-    fail('待收款订单确认', '确认后列表里仍有待收款订单');
-  }
+  const cashInput = page.getByLabel('实收金额', { exact: true });
+  const confirm = page.getByRole('button', { name: '确认已收款', exact: true });
+  await cashInput.waitFor();
+  if ((await cashInput.inputValue()) !== '' || !(await confirm.isDisabled())) throw new Error('未填实收时不应允许收款');
+  await cashInput.fill('20.00');
+  await page.getByRole('status').filter({ hasText: /还差.*¥5(?:\.00)?(?![\d.])/ }).waitFor();
+  if (!await confirm.isDisabled()) throw new Error('收款不足时仍可确认');
+  await page.getByRole('button', { name: '¥30', exact: true }).click();
+  await page.getByRole('status').filter({ hasText: /应找零.*¥5(?:\.00)?(?![\d.])/ }).waitFor();
+  await confirm.click();
+  await confirm.waitFor({ state: 'hidden' });
+  await page.getByText('应找零', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '已交货，完成' }).click();
+  await page.getByRole('heading', { name: '没有待付款的订单' }).waitFor();
+  ok('收款不足时禁止确认，实收 30 元找零 5 元，确认后移出待付款');
 
   // 核对库存（10 - 1 = 9）
   await gotoStaff('staff/inventory');
@@ -201,6 +185,7 @@ try {
   const closeBtn = page.getByRole('button', { name: '收摊', exact: true });
   if (await closeBtn.count()) {
     await closeBtn.click();
+    await page.getByRole('button', { name: '确认收摊', exact: true }).click();
     await page.waitForTimeout(1000);
   }
   if ((await page.evaluate(() => document.body.innerText)).includes('已收摊')) ok('收摊成功');
@@ -211,7 +196,7 @@ try {
   if (!homeText.includes('立即导出') && await page.locator('.backup-reminder').count() === 0) ok('首页不显示备份提醒');
   else fail('首页备份提醒', homeText.slice(0, 200));
   await gotoStaff('staff/backup');
-  if (await page.locator('.backup-reminder').count() === 1 && await page.getByRole('button', { name: '导出数据库', exact: true }).count()) ok('备份页集中提醒保存数据库');
+  if (await page.locator('.backup-reminder').count() === 1 && await page.getByRole('button', { name: '导出备份', exact: true }).count()) ok('备份页集中提醒保存数据库');
   else fail('备份页保存提醒', (await page.locator('body').innerText()).slice(0, 300));
 
   // 回到库存页再验证刷新（首页不列商品名）
@@ -242,7 +227,7 @@ try {
     const book = new ExcelJS.Workbook();
     await book.xlsx.readFile(await download.path());
     if (book.worksheets.length !== 8 || book.worksheets[0].name !== '营业总览') throw new Error('Excel 工作表不完整');
-    if (!(book.worksheets[0].getCell('A6').value > 0)) throw new Error('Excel 销售额缺失');
+    if (book.worksheets[0].getCell('A6').value !== 25) throw new Error('找零后的销售额应为 25 元');
     if (book.worksheets.some(sheet => sheet.views.some(view => view.state !== 'normal' || view.xSplit || view.ySplit))) {
       throw new Error('Excel 仍存在冻结窗格分隔线');
     }
@@ -252,7 +237,7 @@ try {
       throw new Error('库存表缺少「在场状态」列');
     }
     ok('断网后首次导出 Excel，8 张工作表可读取', download.suggestedFilename());
-    await page.getByText('更多导出：原始 CSV', { exact: true }).click();
+    await page.getByText('按表导出 CSV', { exact: true }).click();
     const csvPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: '导出所选 CSV' }).click();
     const csv = await csvPromise;

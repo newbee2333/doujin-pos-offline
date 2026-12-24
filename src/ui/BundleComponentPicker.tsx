@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { BundleComponentInput } from '../services/catalog';
 import { AssetImage, Modal } from './components';
 import { filterVariantOptions, type VariantOption } from './variant-filter';
@@ -17,7 +17,7 @@ export function BundleComponentRow({ component, option, onQuantity, onRemove }: 
       <div className="bundle-member-info">
         <strong>{name}</strong>
         <span className="tiny muted">{option?.item.variant_name}{option?.archived ? ' · 已归档' : ''}</span>
-        {option?.sku ? <span className="tiny muted">SKU {option.sku}</span> : null}
+        {option?.sku ? <span className="tiny muted">编号 {option.sku}</span> : null}
       </div>
       <div className="bundle-member-controls">
         <span className="tiny muted">每套</span>
@@ -47,7 +47,6 @@ export default function BundleComponentPicker({ options, components, onApply, on
   const [category, setCategory] = useState('');
   const [showArchived, setShowArchived] = useState(false);
   const [tab, setTab] = useState<'catalog' | 'selected'>('catalog');
-  const content = useRef<HTMLDivElement>(null);
   const selectedIds = useMemo(() => new Set(draft.map(row => row.component_variant_id)), [draft]);
   const byId = useMemo(() => new Map(options.map(option => [option.id, option])), [options]);
   const categories = useMemo(() => Array.from(new Map(options.map(option => [option.categoryId ?? 'uncategorized', option.item.category_name ?? '未分类'])).entries()), [options]);
@@ -57,25 +56,6 @@ export default function BundleComponentPicker({ options, components, onApply, on
   ), [options, keyword, category, showArchived, selectedIds]);
   const invalid = draft.some(row => !byId.has(row.component_variant_id) || !Number.isSafeInteger(row.quantity) || row.quantity <= 0);
   const totalUnits = draft.reduce((sum, row) => sum + row.quantity, 0);
-
-  useEffect(() => {
-    const modal = content.current?.closest<HTMLElement>('.modal');
-    modal?.focus({ preventScroll: true });
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.preventDefault(); onCancel(); }
-      if (event.key !== 'Tab' || !modal) return;
-      const controls = Array.from(modal.querySelectorAll<HTMLElement>('button, input, select, [tabindex]'))
-        .filter(el => el.getClientRects().length && !el.matches(':disabled') && el.tabIndex >= 0);
-      const first = controls[0], last = controls[controls.length - 1];
-      if (event.shiftKey && (document.activeElement === first || document.activeElement === modal)) {
-        event.preventDefault(); last?.focus();
-      } else if (!event.shiftKey && (document.activeElement === last || document.activeElement === modal)) {
-        event.preventDefault(); first?.focus();
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onCancel]);
 
   function toggle(id: string) {
     setDraft(rows => rows.some(row => row.component_variant_id === id) ? rows.filter(row => row.component_variant_id !== id)
@@ -88,11 +68,11 @@ export default function BundleComponentPicker({ options, components, onApply, on
       <button type="button" onClick={onCancel}>取消</button>
       <button type="button" className="primary" disabled={!draft.length || invalid} onClick={() => onApply(draft)}>确认选择（{draft.length} 种）</button>
     </>}>
-      <div className="bundle-picker" ref={content}>
-        <p className="small muted bundle-picker-hint">可连续勾选多个商品，再调整每套用量。确认选择后回到编辑页，保存商品才会生效。</p>
+      <div className="bundle-picker">
+        <p className="small muted bundle-picker-hint">每套的数量按单品填写，保存套装后生效。</p>
         <div className="bundle-picker-tools">
-          <input type="search" aria-label="搜索套装成分" placeholder="搜索商品名 / 规格 / SKU / 原作" value={keyword} onChange={e => setKeyword(e.target.value)} />
-          <select aria-label="成分分类" value={category} onChange={e => setCategory(e.target.value)}>
+          <input type="search" aria-label="搜索套装商品" placeholder="搜商品名、规格、编号或原作" value={keyword} onChange={e => setKeyword(e.target.value)} />
+          <select aria-label="单品分类" value={category} onChange={e => setCategory(e.target.value)}>
             <option value="">全部分类</option>
             {categories.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>
@@ -103,7 +83,7 @@ export default function BundleComponentPicker({ options, components, onApply, on
           <button type="button" className={tab === 'selected' ? 'primary' : ''} aria-pressed={tab === 'selected'} onClick={() => setTab('selected')}>已选商品（{draft.length}）</button>
         </div>
         <div className="bundle-picker-workspace" data-tab={tab}>
-          <section className="bundle-catalog" aria-label="可选成分">
+          <section className="bundle-catalog" aria-label="可选单品">
             <div className="bundle-section-title">普通库存商品 <span className="muted">{visible.length} 项</span></div>
             <div className="bundle-candidates">
               {visible.map(option => <label key={option.id} className={`bundle-candidate${selectedIds.has(option.id) ? ' selected' : ''}`}>
@@ -111,23 +91,23 @@ export default function BundleComponentPicker({ options, components, onApply, on
                 <span className="bundle-candidate-info">
                   <strong>{option.item.product_name}</strong>
                   <span className="tiny muted">{[option.item.category_name, option.item.variant_name !== '默认规格' ? option.item.variant_name : null].filter(Boolean).join(' · ') || '默认规格'}</span>
-                  {option.sku ? <span className="tiny muted">SKU {option.sku}</span> : null}
+                  {option.sku ? <span className="tiny muted">编号 {option.sku}</span> : null}
                   {option.archived ? <span className="tiny muted">已归档</span> : null}
                 </span>
                 <input type="checkbox" aria-label={`选择 ${option.item.product_name} · ${option.item.variant_name}`} checked={selectedIds.has(option.id)} onChange={() => toggle(option.id)} />
               </label>)}
-              {!visible.length ? <div className="bundle-picker-empty"><strong>没有匹配的商品</strong><p>成分仅支持普通库存商品，试试其他关键词或分类。</p><button type="button" onClick={() => { setKeyword(''); setCategory(''); setShowArchived(true); }}>重置筛选</button></div> : null}
+              {!visible.length ? <div className="bundle-picker-empty"><strong>没有匹配的商品</strong><p>这里只显示「普通库存」商品。</p><button type="button" onClick={() => { setKeyword(''); setCategory(''); setShowArchived(true); }}>重置筛选</button></div> : null}
             </div>
           </section>
-          <section className="bundle-selection" aria-label="已选成分">
+          <section className="bundle-selection" aria-label="已选单品">
             <div className="bundle-section-title">已选商品 <span className="muted">{draft.length} 种</span></div>
             <div className="bundle-selected-list">
               {draft.map(row => <BundleComponentRow key={row.component_variant_id} component={row} option={byId.get(row.component_variant_id)}
                 onQuantity={quantity => setDraft(rows => rows.map(item => item.component_variant_id === row.component_variant_id ? { ...item, quantity } : item))}
                 onRemove={() => setDraft(rows => rows.filter(item => item.component_variant_id !== row.component_variant_id))} />)}
-              {!draft.length ? <div className="bundle-picker-empty"><strong>还未选择商品</strong><p>勾选商品后，在这里调整每套用量。</p></div> : null}
+              {!draft.length ? <div className="bundle-picker-empty"><strong>还没选商品</strong><p>可从商品库中选择多款单品。</p></div> : null}
             </div>
-            {invalid ? <p className="notice danger">请移除不可用的商品，并为每项填写正整数用量。</p> : null}
+            {invalid ? <p className="notice danger">请移除无法使用的商品。每款至少放 1 件，件数要填整数。</p> : null}
           </section>
         </div>
       </div>

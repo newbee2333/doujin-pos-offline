@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { formatMoney } from '../domain/money';
 import type { Currency } from '../domain/types';
 import { getAsset } from '../services/catalog';
-import { useApp } from '../store';
+import { errorMessage, useApp } from '../store';
+import { Icon } from './Icon';
 import { CategoryPlaceholder } from './CategoryPlaceholder';
 
 /* --------------------------------------------------------------- 异步数据 */
@@ -26,7 +27,7 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): {
     setError(null);
     stable()
       .then((d) => !cancelled && setData(d))
-      .catch((e) => !cancelled && setError(e instanceof Error ? e.message : String(e)))
+      .catch((e) => !cancelled && setError(errorMessage(e, '读取失败，请重新打开这个页面。')))
       .finally(() => !cancelled && setLoading(false));
     return () => {
       cancelled = true;
@@ -39,9 +40,9 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): {
 /* --------------------------------------------------------------- 资源图片 */
 
 export function useAssetUrl(assetId: string | null | undefined): string | null {
-  const [url, setUrl] = useState<string | null>(null);
+  const [asset, setAsset] = useState<{ id: string; url: string } | null>(null);
   useEffect(() => {
-    setUrl(null);
+    setAsset(null);
     if (!assetId) return;
     let objectUrl: string | null = null;
     let cancelled = false;
@@ -49,23 +50,24 @@ export function useAssetUrl(assetId: string | null | undefined): string | null {
       .then((row) => {
         if (cancelled) return;
         if (!row) {
-          setUrl(null);
+          setAsset(null);
           return;
         }
         const bytes = row.blob;
         const blob = new Blob([bytes as unknown as BlobPart], { type: row.mime_type || 'application/octet-stream' });
         objectUrl = URL.createObjectURL(blob);
-        setUrl(objectUrl);
+        setAsset({ id: assetId, url: objectUrl });
       })
       .catch(() => {
-        if (!cancelled) setUrl(null);
+        if (!cancelled) setAsset(null);
       });
     return () => {
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [assetId]);
-  return url;
+  // 换收款码时，下一帧也不能短暂显示旧码。
+  return asset && asset.id === assetId ? asset.url : null;
 }
 
 export function AssetImage({
@@ -108,7 +110,7 @@ export function Spinner({ label }: { label?: string }) {
 
 export function ErrorBox({ message }: { message: string | null }) {
   if (!message) return null;
-  return <div className="notice danger">{message}</div>;
+  return <div className="notice danger" role="alert">{message}</div>;
 }
 
 export function Toast() {
@@ -120,7 +122,7 @@ export function Toast() {
     return () => clearTimeout(t);
   }, [toast, showToast]);
   if (!toast) return null;
-  return <div className="toast">{toast}</div>;
+  return <div className="toast" role="status">{toast}</div>;
 }
 
 /* --------------------------------------------------------------- 弹层 */
@@ -140,9 +142,36 @@ export function Modal({
   className?: string;
   subheader?: ReactNode;
 }) {
+  const dialog = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = dialog.current;
+    if (!el) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (!el.contains(previous)) el.focus({ preventScroll: true });
+    return () => {
+      if (previous?.isConnected && !el.contains(previous)) previous.focus({ preventScroll: true });
+    };
+  }, []);
+  function handleKey(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (e.defaultPrevented || e.nativeEvent.isComposing || (e.target as Element).closest('[aria-modal=true]') !== dialog.current) return;
+    if (e.key === 'Escape' && onClose && !dialog.current?.querySelector('.pinpad')) {
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+    }
+    if (e.key !== 'Tab') return;
+    const controls = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(
+      'a[href], button, input, select, textarea, summary, [tabindex]'
+    )).filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length);
+    const first = controls[0], last = controls[controls.length - 1];
+    if (!first || e.target === e.currentTarget || e.target === (e.shiftKey ? first : last)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first)?.focus();
+    }
+  }
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className={`modal ${className}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
+      <div ref={dialog} onKeyDown={handleKey} className={`modal ${className}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
         <h2>{title}</h2>
         {subheader}
         <div className="modal-content">{children}</div>
@@ -174,7 +203,7 @@ export function ConfirmDialog({
   return (
     <Modal
       title={title}
-      onClose={onCancel}
+      onClose={busy ? undefined : onCancel}
       actions={
         <>
           <button onClick={onCancel} disabled={busy}>
@@ -298,27 +327,31 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 
 export function QtyStepper({
   value,
+  label,
   min = 0,
   max,
   onChange
 }: {
   value: number;
+  label?: string;
   min?: number;
   max?: number | null;
   onChange: (v: number) => void;
 }) {
   return (
     <span className="qty">
-      <button className="small" onClick={() => onChange(Math.max(min, value - 1))} disabled={value <= min}>
-        −
+      <button type="button" aria-label={label ? `减少${label}的数量` : '减少数量'} className="small" onClick={() => onChange(Math.max(min, value - 1))} disabled={value <= min}>
+        <Icon name="minus" size={18} />
       </button>
       <span className="value">{value}</span>
       <button
+        type="button"
+        aria-label={label ? `增加${label}的数量` : '增加数量'}
         className="small"
         onClick={() => onChange(value + 1)}
         disabled={max != null && value >= max}
       >
-        +
+        <Icon name="plus" size={19} />
       </button>
     </span>
   );
@@ -344,6 +377,7 @@ export function PinPad({
 }) {
   const [value, setValue] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [pinError, setPinError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const press = useCallback((k: string) => {
     if (k === '清空') return setValue('');
@@ -355,9 +389,13 @@ export function PinPad({
     async (pin: string) => {
       if (pin.length < 4 || submitting) return;
       setSubmitting(true);
+      setPinError(null);
       try {
         await onSubmit(pin);
+      } catch (e) {
+        setPinError(errorMessage(e));
       } finally {
+        setValue('');
         setSubmitting(false);
       }
     },
@@ -404,7 +442,7 @@ export function PinPad({
       {hint ? <div className="pin-hint">{hint}</div> : null}
       {/* 未输入时也要占位，否则按下第一个数字整行会往下跳 */}
       <div className="pin-dots">{dots || <span className="pin-dots-empty">未输入</span>}</div>
-      {error ? <div className="notice danger">{error}</div> : null}
+      {!value && (pinError || error) && <ErrorBox message={pinError ?? error ?? null} />}
       <div className="pin-keys">
         {KEYS.map((k) => (
           <button
@@ -485,7 +523,7 @@ export function SetPinFlow({
   return (
     <PinPad
       key="second"
-      hint={secondHint ?? '再输入一遍，确认没有按错'}
+      hint={secondHint ?? '请再输入一遍密码'}
       error={error}
       onCancel={() => {
         setFirst(null);

@@ -26,7 +26,7 @@ try {
   await page.waitForFunction(
     () => {
       const t = document.body.innerText || '';
-      return t.includes('准备本地数据库') || t.includes('当前环境不能营业') || t.includes('Doujin POS');
+      return t.includes('从空白开始') || t.includes('当前环境不能营业') || t.includes('Doujin POS');
     },
     { timeout: 45000 }
   );
@@ -52,7 +52,7 @@ if (bootText.includes('当前环境不能营业')) {
 }
 
 // 首次启动：建立空数据库
-const createBtn = page.getByRole('button', { name: '建立新的空数据库' });
+const createBtn = page.getByRole('button', { name: '从空白开始' });
 if (await createBtn.count()) {
   await createBtn.click();
 }

@@ -57,7 +57,7 @@ async function draftPrice(name, value) {
 }
 try {
   await page.goto(base);
-  await page.getByRole('button', { name: '建立新的空数据库', exact: true }).click();
+  await page.getByRole('button', { name: '从空白开始', exact: true }).click();
   await page.getByRole('heading', { name: '从一场展会开始' }).waitFor();
   const fixture = await page.evaluate(async () => {
     const catalog = await import('/src/services/catalog.ts');
@@ -148,8 +148,8 @@ try {
   assert.equal(await page.getByLabel('活动优惠值', { exact: true }).inputValue(), '');
   await page.getByLabel('活动优惠值', { exact: true }).fill('9.5');
   await page.getByRole('button', { name: '应用优惠', exact: true }).click();
-  await page.getByLabel('全部非赠品商品参与', { exact: true }).uncheck();
-  await page.getByRole('button', { name: '使用当前勾选商品', exact: true }).click();
+  await page.getByLabel('全部商品参加（赠品除外）', { exact: true }).uncheck();
+  await page.getByRole('button', { name: '用所选商品', exact: true }).click();
   await page.getByRole('button', { name: /添加满减档位/ }).click();
   await page.getByLabel('满减门槛1').fill('100'); await page.getByLabel('满减金额1').fill('10');
   await save();
@@ -176,7 +176,7 @@ try {
   await card('春日画集 · 默认规格').getByRole('button', { name: /^设置 / }).click();
   assert.equal(await page.getByLabel('活动优惠值', { exact: true }).inputValue(), '9.5');
   await page.screenshot({ path: 'test-results/promotion-cards/single-dialog.png', fullPage: true });
-  await page.getByRole('button', { name: '恢复本商品的本场原价', exact: true }).click();
+  await page.getByRole('button', { name: '恢复本场原价', exact: true }).click();
   await page.getByRole('button', { name: '放弃修改', exact: true }).click();
   await page.getByRole('dialog', { name: '放弃本次修改？' }).getByRole('button', { name: '放弃修改', exact: true }).click();
   assert.match(await card('春日画集 · 默认规格').innerText(), /9.5 折/);
@@ -210,8 +210,8 @@ try {
     await preview.goto(production);
     assert.equal(await preview.evaluate(() => crossOriginIsolated), true);
     await preview.locator('input[type="file"]').first().setInputFiles({ name: 'promotion-cards-fixture.sqlite3', mimeType: 'application/octet-stream', buffer: Buffer.from(bytes) });
-    await preview.getByRole('button', { name: '确认替换', exact: true }).click();
-    await preview.getByRole('button', { name: '确认替换', exact: true }).waitFor({ state: 'hidden' });
+    await preview.getByRole('button', { name: '确认恢复', exact: true }).click();
+    await preview.getByRole('button', { name: '确认恢复', exact: true }).waitFor({ state: 'hidden' });
     async function unlockPreview() {
       await preview.locator('.pin-keys').waitFor();
       for (const digit of ['1','2','3','4']) await preview.locator('.pin-keys .pin-digit').filter({ hasText: new RegExp(`^${digit}$`) }).click();

@@ -82,8 +82,8 @@ const pickerCards = () => page.locator('.bundle-candidates .bundle-candidate');
 // ─────────────────────────────────────────── 准备：库 / 展会 / 三个普通商品
 await page.goto(BASE, { waitUntil: 'networkidle' });
 await page.waitForTimeout(2500);
-if (await page.getByRole('button', { name: '建立新的空数据库' }).count()) {
-  await page.getByRole('button', { name: '建立新的空数据库' }).click();
+if (await page.getByRole('button', { name: '从空白开始' }).count()) {
+  await page.getByRole('button', { name: '从空白开始' }).click();
   await page.waitForTimeout(1500);
 }
 await gotoStaff('staff/events');
@@ -168,7 +168,7 @@ const picker = page.locator('.bundle-picker-modal');
 await picker.waitFor();
 check('一次打开完整商品库', (await pickerCards().count()) === 3);
 check('首次没有默认选中第一个商品', (await picker.locator('.bundle-candidate input:checked').count()) === 0);
-const search = picker.getByRole('searchbox', { name: '搜索套装成分' });
+const search = picker.getByRole('searchbox', { name: '搜索套装商品' });
 await search.fill('旧梦');
 check('搜索能定位商品', (await pickerCards().count()) === 1);
 await search.fill('yxc');
@@ -177,7 +177,7 @@ check('无匹配时有清晰提示', (await picker.getByText('没有匹配的商
 await search.fill('');
 await picker.getByRole('checkbox', { name: /选择 《夜行车》上卷/ }).check();
 check('勾选后仍留在商品库', await picker.isVisible());
-const selected = picker.getByRole('region', { name: '已选成分' });
+const selected = picker.getByRole('region', { name: '已选单品' });
 check('已选列表同步更新', (await selected.locator('.bundle-member').count()) === 1);
 await selected.getByRole('spinbutton').fill('2');
 await shot('ui10-3-picker-cards');
@@ -185,7 +185,7 @@ await picker.getByRole('button', { name: /确认选择/ }).click();
 const block = page.locator('.bundle-comps .bundle-member').first();
 check('确认后摘要显示商品名', (await block.locator('.bundle-member-info strong').innerText()) === '《夜行车》上卷');
 check('确认后摘要带回数量', (await block.getByRole('spinbutton').inputValue()) === '2');
-await page.locator('.bundle-comps').getByRole('button', { name: '选择 / 添加商品', exact: true }).click();
+await page.locator('.bundle-comps').getByRole('button', { name: '选择套装商品', exact: true }).click();
 check('重新进入保留已选状态', await picker.getByRole('checkbox', { name: /选择 《夜行车》上卷/ }).isChecked());
 await shot('ui10-4-picker-selected');
 await page.keyboard.press('Escape');
@@ -226,7 +226,7 @@ for (const name of ['《夜行车》上卷', '《旧梦重拍》', '亚克力立
     await page.waitForTimeout(500);
   }
 }
-const payCard = page.locator('div.card').filter({ hasText: '支付方式' }).last();
+const payCard = page.locator('div.card').filter({ hasText: '收款方式' }).last();
 const cashRow = payCard.locator('div.row').filter({ hasText: '现金' }).first();
 const boxes = cashRow.locator('input[type="checkbox"]');
 const boxCount = await boxes.count();
@@ -239,7 +239,7 @@ if (await openBtn.count()) {
   await openBtn.click();
   await page.waitForTimeout(1500);
 }
-check('收银台前置：展会已开场', (await page.evaluate(() => document.body.innerText)).includes('进行中'));
+check('收银台前置：展会已开场', (await page.evaluate(() => document.body.innerText)).includes('营业中'));
 
 await gotoStaff('staff/checkout');
 await page.waitForTimeout(1800);
@@ -331,7 +331,7 @@ check('参展商品表里能找到成分那一行', (await row.count()) > 0);
 dialogMsg = '';
 await row.locator('button[title^="从本场移除"]').click();
 await page.waitForTimeout(800);
-check('移除成分时确认框里提到了本场套装', dialogMsg.includes('还是本场套装'), `文案：${dialogMsg.slice(0, 50)}…`);
+check('移除成分时确认框里提到了本场套装', dialogMsg.includes('卖套装仍会扣'), `文案：${dialogMsg.slice(0, 50)}…`);
 // 基础文案里本来就有「上下架状态」，只断言「下架」两个字会永远为真 —— 要断整句
 check('并指向「下架」这个不丢行的替代做法', dialogMsg.includes('用「下架」代替「移除」'));
 await page.waitForTimeout(600);
@@ -342,7 +342,7 @@ dialogMsg = '';
 const bundleRow = page.locator('tr').filter({ hasText: '三件套' }).first();
 await bundleRow.locator('button[title^="从本场移除"]').click();
 await page.waitForTimeout(800);
-check('移除套装自己时不提「还是本场套装的成分」', !dialogMsg.includes('还是本场套装'), `文案：${dialogMsg.slice(0, 50)}…`);
+check('移除套装自己时不提「还是本场套装的成分」', !dialogMsg.includes('卖套装仍会扣'), `文案：${dialogMsg.slice(0, 50)}…`);
 
 console.log(`\n合计 ${pass} 通过 / ${fail} 失败`);
 console.log('控制台错误：', errors.length ? '\n  ' + errors.join('\n  ') : '（无）');

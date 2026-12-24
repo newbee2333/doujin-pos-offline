@@ -64,9 +64,9 @@ export function CategoryManagerModal({
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="新分类名称，例如：新刊·特典"
+            placeholder="如新刊、特典"
             aria-label="新分类名称"
-            style={{ maxWidth: 260 }}
+            style={{ maxWidth: 260, minWidth: 0, flex: '1 1 110px' }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && name.trim() && !busy) void add();
             }}
@@ -77,14 +77,13 @@ export function CategoryManagerModal({
           </button>
         </div>
         <p className="tiny muted" style={{ margin: 0 }}>
-          分类只用来筛选和自查，不参与价格与库存。取消勾选「游客可见」后，
-          这个分类不会出现在游客菜单的分类胶囊里，但商品仍在售、仍能被搜索到。
+          取消「游客可见」会在所有展会隐藏整类商品。只想在本场停售，请到「展会配置」下架。
         </p>
 
         {counts.loading && !counts.data ? (
           <Spinner label="读取分类…" />
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap category-table">
             <table>
               <thead>
                 <tr>
@@ -98,7 +97,7 @@ export function CategoryManagerModal({
                 {categories.map((c) => {
                   const used = usedCount(c.id);
                   return (
-                    <tr key={c.id}>
+                    <tr className="category-row" key={c.id}>
                       <td>
                         {/* 改名走 onBlur：和本页其他地方（摊位号、价格）一致，
                             没有「改了没保存」的中间态 */}
@@ -122,15 +121,22 @@ export function CategoryManagerModal({
                           }}
                         />
                       </td>
-                      <td className="num">{counts.loading ? '—' : used}</td>
+                      <td className="num">{counts.loading ? '—' : `${used} 款`}</td>
                       <td>
+                        <label className="check">
                         <input
                           type="checkbox"
                           defaultChecked={!c.hidden}
                           aria-label={`${c.name} 游客可见`}
                           onChange={async (e) => {
                             try {
-                              await updateCategory(c.id, { hidden: !e.target.checked });
+                              const hide = !e.target.checked;
+                              if (hide && used && !window.confirm(`隐藏「${c.name}」分类？这 ${used} 款商品将从所有展会的游客菜单里隐藏。`)) {
+                                e.target.checked = true;
+                                return;
+                              }
+                              setError(null);
+                              await updateCategory(c.id, { hidden: hide });
                               onChanged();
                             } catch (err) {
                               e.target.checked = !e.target.checked;
@@ -138,6 +144,8 @@ export function CategoryManagerModal({
                             }
                           }}
                         />
+                        <span>游客可见</span>
+                        </label>
                       </td>
                       <td className="nowrap">
                         <button
@@ -145,11 +153,11 @@ export function CategoryManagerModal({
                           disabled={busy || used > 0}
                           title={
                             used > 0
-                              ? `还有 ${used} 件商品在这个分类下，先改到别的分类再删`
+                              ? `还有 ${used} 款商品，请先移到其他分类`
                               : '删除这个分类'
                           }
                           onClick={async () => {
-                            if (!window.confirm(`删除分类「${c.name}」？此操作不可撤销。`)) {
+                            if (!window.confirm(`删除分类「${c.name}」？`)) {
                               return;
                             }
                             setBusy(true);
@@ -175,7 +183,7 @@ export function CategoryManagerModal({
                 {!categories.length ? (
                   <tr>
                     <td colSpan={4} className="center muted" style={{ padding: '24px 12px' }}>
-                      还没有分类。上面输入名字就能加一个。
+                      还没有分类。
                     </td>
                   </tr>
                 ) : null}

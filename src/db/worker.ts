@@ -28,8 +28,9 @@ let ready = false;
 
 interface Req {
   id: number;
-  cmd: 'init' | 'tx' | 'read' | 'export' | 'importStage' | 'importCommit' | 'newStage' | 'status';
+  cmd: 'prepare' | 'init' | 'tx' | 'read' | 'export' | 'importStage' | 'importCommit' | 'newStage' | 'status';
   slot?: Slot;
+  stageId?: number;
   steps?: Step[];
   sql?: string;
   params?: Bind[];
@@ -65,6 +66,9 @@ function postResult(id: number, ok: boolean, result?: unknown, error?: string, t
 
 async function handle(req: Req): Promise<unknown> {
   switch (req.cmd) {
+    case 'prepare':
+      await prepareEngine();
+      return;
     case 'init':
       return init(req.slot ?? 'a');
     case 'status':
@@ -77,13 +81,13 @@ async function handle(req: Req): Promise<unknown> {
       return selectAll(db, req.sql ?? '', req.params);
     case 'importStage':
       ensureReady();
-      return importStage(req.bytes ?? new Uint8Array());
+      return importStage(req.bytes ?? new Uint8Array(), req.id);
     case 'importCommit':
       ensureReady();
-      return importCommit();
+      return importCommit(req.stageId);
     case 'newStage':
       ensureReady();
-      return createEmptyStage();
+      return createEmptyStage(req.id);
     default:
       throw new Error(`未知的 Worker 命令：${(req as Req).cmd}`);
   }
@@ -95,10 +99,12 @@ function ensureReady() {
 
 /* ------------------------------------------------------------------ 初始化 */
 
+async function prepareEngine() {
+  if (!sqlite3) sqlite3 = await sqlite3InitModule();
+}
+
 async function init(slot: Slot): Promise<unknown> {
-  if (!sqlite3) {
-    sqlite3 = await sqlite3InitModule();
-  }
+  await prepareEngine();
   if (!pool) {
     pool = await sqlite3.installOpfsSAHPoolVfs({
       name: 'doujin-pos-v1',
@@ -177,17 +183,17 @@ function ensureSchema(d: any) {
 
 function applyMigrations(d: any, from: number) {
   if (from > SCHEMA_VERSION) {
-    throw new Error('数据库来自更高版本的应用，请更新应用后再打开');
+    throw new Error('本机数据来自更高版本的 Doujin POS，请更新应用后重新打开。');
   }
   if (from < SCHEMA_VERSION) {
     const steps = buildMigrationSteps(from);
     if (steps.length === 0) {
-      throw new Error(`数据库 schema 版本 ${from} 无法迁移到 ${SCHEMA_VERSION}`);
+      throw new Error(`无法转换旧版数据。请保留原数据，联系维护者。`);
     }
     execSteps(d, steps);
     const recheck = selectAll(d, 'PRAGMA integrity_check');
     if (String(recheck[0]?.integrity_check ?? '') !== 'ok') {
-      throw new Error('迁移后完整性检查未通过');
+      throw new Error('旧版数据转换后不完整。请保留原文件，联系维护者。');
     }
   }
   const currentMeta = readAllMeta(d);
@@ -301,6 +307,7 @@ async function writeSlot(slot: Slot, bytes: Uint8Array) {
 }
 
 export interface ImportSummary {
+  stageId: number;
   datasetId: string | null;
   revision: number;
   schemaVersion: number;
@@ -309,12 +316,16 @@ export interface ImportSummary {
   completedOrderCount: number;
   productCount: number;
   latestCompletedAt: string | null;
+  pendingCount: number;
+  eventName: string | null;
   byteSize: number;
+  hasPin: boolean;
   migratedFrom: number | null;
   targetSlot: Slot;
 }
 
-let stagedSlot: Slot | null = null;
+// 同一个备用文件会被重复使用。仅允许提交用户刚核对过的那次检查。
+let staged: ImportSummary | null = null;
 
 /**
  * 建一个全新的空库放到**非活动槽位**，等 importCommit 切过去。
@@ -327,8 +338,8 @@ let stagedSlot: Slot | null = null;
  * 不走「先删掉目标槽位的旧文件再新建」：那依赖 unlink 确实生效，
  * 而 writeSlot 里的 importDb 是覆盖语义，目标槽位有没有旧文件都不影响结果。
  */
-async function createEmptyStage(): Promise<ImportSummary> {
-  stagedSlot = null;
+async function createEmptyStage(stageId: number): Promise<ImportSummary> {
+  staged = null;
   const target: Slot = activeSlot === 'a' ? 'b' : 'a';
 
   const mem = new sqlite3.oo1.DB(':memory:');
@@ -359,8 +370,8 @@ async function createEmptyStage(): Promise<ImportSummary> {
     // 空库也要过一遍业务不变量：这一步同时验证「写进去的东西真的能打开」。
     const problems = runInvariantChecks(cand);
     if (problems.length) throw new Error(`新建的空库校验未通过：${problems.join('；')}`);
-    stagedSlot = target;
-    return buildSummary(cand, bytes.length, target);
+    staged = buildSummary(cand, bytes.length, target, stageId);
+    return staged;
   } finally {
     try {
       cand.close();
@@ -370,12 +381,12 @@ async function createEmptyStage(): Promise<ImportSummary> {
   }
 }
 
-async function importStage(bytes: Uint8Array): Promise<ImportSummary> {
-  stagedSlot = null;
-  if (!bytes || bytes.length < 100) throw new Error('文件太小，不像一个 SQLite 数据库');
+async function importStage(bytes: Uint8Array, stageId: number): Promise<ImportSummary> {
+  staged = null;
+  if (!bytes || bytes.length < 100) throw new Error('文件不完整，请选择从 Doujin POS 导出的备份。');
   const header = String.fromCharCode(...Array.from(bytes.slice(0, 15)));
   if (!header.startsWith('SQLite format 3')) {
-    throw new Error('不是有效的 SQLite 数据库文件');
+    throw new Error('这不是 Doujin POS 的备份文件。请检查文件是否选对。');
   }
 
   const target: Slot = activeSlot === 'a' ? 'b' : 'a';
@@ -389,14 +400,14 @@ async function importStage(bytes: Uint8Array): Promise<ImportSummary> {
 
     const integrity = selectAll(cand, 'PRAGMA integrity_check');
     if (String(integrity[0]?.integrity_check ?? '') !== 'ok') {
-      throw new Error('数据库完整性检查未通过');
+      throw new Error('备份文件已损坏，请换一份备份。');
     }
     const fk = selectAll(cand, 'PRAGMA foreign_key_check');
-    if (fk.length > 0) throw new Error(`外键一致性检查未通过（${fk.length} 处）`);
+    if (fk.length > 0) throw new Error(`备份中有 ${fk.length} 处记录缺失，请换一份备份。`);
 
     const appId = Number(selectAll(cand, 'PRAGMA application_id')[0]?.application_id ?? 0);
     if (appId !== APPLICATION_ID) {
-      throw new Error('这不是 Doujin POS 导出的数据库（文件头标识不匹配）');
+      throw new Error('这不是 Doujin POS 导出的备份，请重新选择。');
     }
 
     const meta = readAllMeta(cand);
@@ -408,7 +419,7 @@ async function importStage(bytes: Uint8Array): Promise<ImportSummary> {
       applyMigrations(cand, version);
       const recheck = selectAll(cand, 'PRAGMA integrity_check');
       if (String(recheck[0]?.integrity_check ?? '') !== 'ok') {
-        throw new Error('迁移后完整性检查未通过');
+        throw new Error('旧版数据转换后不完整。请保留原文件，联系维护者。');
       }
     }
 
@@ -426,9 +437,9 @@ async function importStage(bytes: Uint8Array): Promise<ImportSummary> {
       throw new Error(`业务数据校验未通过：${problems.join('；')}`);
     }
 
-    const summary = buildSummary(cand, bytes.length, target);
+    const summary = buildSummary(cand, bytes.length, target, stageId);
     summary.migratedFrom = migratedFrom;
-    stagedSlot = target;
+    staged = summary;
     return summary;
   } finally {
     if (cand) {
@@ -461,9 +472,10 @@ function runInvariantChecks(d: any): string[] {
   return problems;
 }
 
-function buildSummary(d: any, byteSize: number, target: Slot): ImportSummary {
+function buildSummary(d: any, byteSize: number, target: Slot, stageId: number): ImportSummary {
   const meta = readAllMeta(d);
-  const q = (sql: string) => Number(selectAll(d, sql)[0] ? Object.values(selectAll(d, sql)[0])[0] : 0);
+  const q = (sql: string) => Number(Object.values(selectAll(d, sql)[0] ?? {})[0] ?? 0);
+  const event = selectAll(d, "SELECT name FROM events WHERE id = (SELECT value FROM settings WHERE key = 'app.current_event_id')");
   const latest = selectAll(d, "SELECT MAX(completed_at) AS m FROM orders WHERE status = 'completed'");
   return {
     datasetId: meta.dataset_id ?? null,
@@ -474,16 +486,23 @@ function buildSummary(d: any, byteSize: number, target: Slot): ImportSummary {
     completedOrderCount: q("SELECT COUNT(*) FROM orders WHERE status = 'completed'"),
     productCount: q('SELECT COUNT(*) FROM products'),
     latestCompletedAt: (latest[0]?.m as string) ?? null,
+    pendingCount: q("SELECT COUNT(*) FROM orders WHERE status = 'pending_payment'"),
+    eventName: (event[0]?.name as string) ?? null,
     byteSize,
+    hasPin: q("SELECT COUNT(*) FROM settings WHERE key = 'security.pin_hash' AND value IS NOT NULL") > 0,
     migratedFrom: null,
-    targetSlot: target
+    targetSlot: target,
+    stageId
   };
 }
 
-async function importCommit(): Promise<{ slot: Slot; status: unknown }> {
-  if (!stagedSlot) throw new Error('没有待确认的导入');
+async function importCommit(stageId: number | undefined): Promise<{ slot: Slot; status: unknown }> {
+  if (!staged || staged.stageId !== stageId || staged.targetSlot === activeSlot) {
+    throw new Error('要恢复的文件已变化。请重新选择备份，核对后再恢复。');
+  }
   const previous = activeSlot;
-  const target = stagedSlot;
+  const target = staged.targetSlot;
+  staged = null;
 
   try {
     if (db) {
@@ -502,7 +521,6 @@ async function importCommit(): Promise<{ slot: Slot; status: unknown }> {
       throw new Error('切换后复查未通过');
     }
     ensureSchema(db);
-    stagedSlot = null;
     return { slot: activeSlot, status: status() };
   } catch (e) {
     // 回滚到原槽位前先关闭可能已打开的新槽位句柄，避免 SAHPool 句柄泄漏
@@ -514,7 +532,6 @@ async function importCommit(): Promise<{ slot: Slot; status: unknown }> {
       }
       db = null;
     }
-    stagedSlot = null;
     activeSlot = previous;
     db = new pool.OpfsSAHPoolDb(SLOT_PATH[previous]);
     db.exec('PRAGMA foreign_keys = ON');

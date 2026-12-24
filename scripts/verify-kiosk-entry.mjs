@@ -65,15 +65,8 @@ async function clickNav(name) {
 
 try {
   await page.goto(BASE, { waitUntil: 'networkidle' });
-  await page.waitForFunction(
-    () => /准备本地数据库|当前环境不能营业|Doujin POS/.test(document.body.innerText || ''),
-    { timeout: 45000 }
-  );
-  const create = page.getByRole('button', { name: '建立新的空数据库' });
-  if (await create.count()) {
-    await create.click();
-    await page.waitForTimeout(700);
-  }
+  await page.getByRole('button', { name: '从空白开始', exact: true }).click({ timeout: 45000 });
+  await page.getByRole('heading', { name: '从一场展会开始' }).waitFor();
   await page.goto(BASE + 'staff/events', { waitUntil: 'networkidle' });
   await page.waitForTimeout(800);
   await enterPin(page);
@@ -90,7 +83,7 @@ try {
   await clickNav('菜单预览');
   const previewText = await page.evaluate(() => document.body.innerText);
   // 标记取实际渲染出来的文本：尺寸标签在 <select><option> 里，innerText 取不到
-  if (previewText.includes('商品目录（预览）')) ok('菜单预览打开');
+  if (previewText.includes('入口验证展') && await page.getByRole('combobox', { name: '预览设备' }).isVisible()) ok('菜单预览打开');
   else fail('菜单预览', previewText.replace(/\n+/g, ' | ').slice(0, 200));
 
   await clickNav('展会配置');
@@ -141,8 +134,8 @@ try {
       fail(`${name} 页未加载`, body.replace(/\n+/g, ' | ').slice(0, 160));
       continue;
     }
-    const hits = await page.getByRole('button', { name: /预览菜单效果/ }).count();
-    if (hits) ok(`${name}页有「预览菜单效果」入口`);
+    const hits = await page.getByRole('button', { name: /菜单预览/ }).count();
+    if (hits) ok(`${name}页有「菜单预览」入口`);
     else fail(`${name}页缺少预览入口`, '');
   }
 

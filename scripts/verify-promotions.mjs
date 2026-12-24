@@ -8,6 +8,7 @@ const browser = await chromium.launch({ channel: process.env.SMOKE_CHANNEL ?? 'm
 const context = await browser.newContext({ viewport: { width: 1180, height: 820 }, hasTouch: true });
 context.on('dialog', dialog => dialog.accept());
 const page = await context.newPage();
+let activePage = page;
 const errors = [];
 page.on('pageerror', error => errors.push(error.message));
 mkdirSync('test-results/promotions', { recursive: true });
@@ -26,7 +27,7 @@ async function staff(path) {
 }
 try {
   await page.goto(base);
-  await page.getByRole('button', { name: '建立新的空数据库', exact: true }).click();
+  await page.getByRole('button', { name: '从空白开始', exact: true }).click();
   await page.getByRole('heading', { name: '从一场展会开始' }).waitFor();
   const fixture = await page.evaluate(async () => {
     const events = await import('/src/services/events.ts');
@@ -61,14 +62,14 @@ try {
   await page.locator('.sidebar a[href="/kiosk"]').click();
   await page.locator('.add-btn').first().click();
   for (let i = 0; i < 3; i++) await page.locator('.menu-card .qty button').last().click();
-  await until(() => page.locator('.side-cart-total strong').innerText(), '¥140.00 CNY');
-  await page.locator('.kiosk-side-cart').getByRole('button', { name: '去结算', exact: true }).click();
+  await until(() => page.locator('.side-cart-total strong').innerText(), '¥140');
+
   await page.getByRole('button', { name: /提交订单/ }).click();
   await page.waitForURL('**/kiosk/order/*');
   await staff('staff/pending');
-  await until(() => page.locator('.total-price').last().innerText(), '¥140.00 CNY');
-  await page.getByRole('button', { name: '人工优惠 / 调整应收' }).click();
-  await page.getByRole('checkbox', { name: /已核实顾客尚未付款/ }).check();
+  await until(() => page.locator('.collect .counter-amount').textContent(), '¥140');
+  await page.getByRole('button', { name: '改应收' }).click();
+  await page.getByRole('checkbox', { name: /已确认顾客还没付款/ }).check();
   await page.getByRole('button', { name: '开始调价' }).click();
   await page.getByText('按商品改价', { exact: true }).click();
   await page.getByLabel('单品优惠值').fill('30');
@@ -77,41 +78,44 @@ try {
   await page.getByLabel('调价确认密码').fill('1234');
   await page.getByRole('button', { name: '保存优惠' }).click();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
-  await until(() => page.locator('.total-price').last().innerText(), '¥75.00 CNY');
-  await page.getByRole('button', { name: '顾客已核对新的应收金额' }).click();
+  await page.getByRole('heading', { name: '¥75.00 CNY', exact: true }).waitFor();
+  await page.getByRole('button', { name: '顾客已核对新金额' }).click();
+  await page.getByRole('button', { name: '刚好', exact: true }).click();
   await page.screenshot({ path: 'test-results/promotions/staff-landscape.png', fullPage: true });
   await page.getByRole('button', { name: '确认已收款', exact: true }).click();
-  await page.getByText('当前没有待付款订单。', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '已交货，完成' }).click();
+  await page.getByRole('heading', { name: '没有待付款的订单' }).waitFor();
   console.log('OK 单品拆行、整单优惠、PIN 和实际收款75元');
 
   await page.locator('.sidebar a[href="/kiosk"]').click();
   await page.locator('.add-btn').first().click();
   for (let i = 0; i < 3; i++) await page.locator('.menu-card .qty button').last().click();
-  await until(() => page.locator('.side-cart-total strong').innerText(), '¥140.00 CNY');
+  await until(() => page.locator('.side-cart-total strong').innerText(), '¥140');
   await page.screenshot({ path: 'test-results/promotions/kiosk-landscape.png', fullPage: true });
-  await page.locator('.kiosk-side-cart').getByRole('button', { name: '去结算', exact: true }).click();
+
   await page.getByRole('button', { name: '现金', exact: true }).click();
   await page.getByRole('button', { name: /提交订单/ }).click();
   await page.waitForURL('**/kiosk/order/*');
-  await page.getByRole('button', { name: /请摊主处理|改应收/ }).click();
+  await page.getByRole('button', { name: '摊主接手' }).click();
   for (const digit of ['1', '2', '3', '4']) await page.locator('.pin-keys .pin-digit').filter({ hasText: digit }).click();
   await page.locator('.pin-actions button.primary').click();
   await page.getByRole('button', { name: '改应收', exact: true }).click();
-  await page.getByRole('checkbox', { name: /已核实顾客尚未付款/ }).check();
+  await page.getByRole('checkbox', { name: /已确认顾客还没付款/ }).check();
   await page.getByRole('button', { name: '开始调价' }).click();
   await page.getByLabel('整单优惠值').fill('0');
   await page.getByLabel('调价确认密码').fill('1234');
   await page.getByRole('button', { name: '保存优惠' }).click();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
-  assert.equal(await page.getByRole('button', { name: '确认发放', exact: true }).isDisabled(), true);
-  await page.getByRole('heading', { name: '金额已调整，请重新核对' }).waitFor();
-  assert.equal(await page.locator('.ord-qr').count(), 0);
-  await page.getByRole('button', { name: /已核对 ¥0.00 CNY/ }).click();
-  await page.getByRole('heading', { name: '金额已调整，请重新核对' }).waitFor({ state: 'hidden' });
+  assert.equal(await page.getByRole('button', { name: '确认已发放', exact: true }).count(), 0);
+  await page.getByRole('heading', { name: '请核对新金额' }).waitFor();
+  assert.equal(await page.getByRole('img', { name: '收款二维码' }).count(), 0);
+  await page.getByRole('button', { name: '已核对 ¥0', exact: true }).click();
+  await page.getByRole('heading', { name: '请核对新金额' }).waitFor({ state: 'hidden' });
   await page.screenshot({ path: 'test-results/promotions/kiosk-zero.png', fullPage: true });
   await staff('staff/pending');
-  await page.getByRole('button', { name: '确认发放', exact: true }).click();
-  await page.getByText('当前没有待付款订单。', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '确认已发放', exact: true }).click();
+  await page.getByRole('button', { name: '已交货，完成' }).click();
+  await page.getByRole('heading', { name: '没有待付款的订单' }).waitFor();
   console.log('OK 付款页免填原因调价、顾客重新确认、零元发放');
 
   const checks = await page.evaluate(async () => {
@@ -123,10 +127,10 @@ try {
   });
   assert.deepEqual(checks, []);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator('.sidebar a[href="/kiosk"]').click();
+  await page.getByRole('button', { name: '进入游客菜单', exact: true }).first().click();
   await page.locator('.add-btn').first().click();
   await page.getByRole('button', { name: '查看购物车', exact: true }).click();
-  await page.getByRole('button', { name: '去结算', exact: true }).click();
+
   await page.getByRole('button', { name: /提交订单/ }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'test-results/promotions/phone-checkout.png', fullPage: true });
@@ -144,10 +148,11 @@ try {
     const offlineContext = await browser.newContext({ viewport: { width: 1180, height: 820 }, hasTouch: true });
     offlineContext.on('dialog', d => d.accept());
     let offline = await offlineContext.newPage();
+    activePage = offline;
     await offline.goto(production);
     await offline.locator('input[type="file"]').first().setInputFiles({ name: 'promotions-fixture.sqlite3', mimeType: 'application/octet-stream', buffer: Buffer.from(bytes) });
-    await offline.getByRole('button', { name: '确认替换', exact: true }).click();
-    await offline.getByRole('button', { name: '确认替换', exact: true }).waitFor({ state: 'hidden' });
+    await offline.getByRole('button', { name: '确认恢复', exact: true }).click();
+    await offline.getByRole('button', { name: '确认恢复', exact: true }).waitFor({ state: 'hidden' });
     await offline.evaluate(() => navigator.serviceWorker.ready.then(() => true));
     await offline.goto(production + 'kiosk');
     await offline.locator('.menu-card').first().waitFor();
@@ -155,11 +160,12 @@ try {
     await offline.close();
     await offlineContext.setOffline(true);
     offline = await offlineContext.newPage();
+    activePage = offline;
     await offline.goto(production + 'kiosk');
     await offline.locator('.add-btn').first().click();
     for (let i = 0; i < 3; i++) await offline.locator('.menu-card .qty button').last().click();
-    await until(() => offline.locator('.side-cart-total strong').innerText(), '¥140.00 CNY');
-    await offline.locator('.kiosk-side-cart').getByRole('button', { name: '去结算', exact: true }).click();
+    await until(() => offline.locator('.side-cart-total strong').innerText(), '¥140');
+
     await offline.getByRole('button', { name: '现金', exact: true }).click();
     await offline.getByRole('button', { name: /提交订单/ }).click();
     await offline.waitForURL('**/kiosk/order/*');
@@ -167,20 +173,23 @@ try {
     await offline.locator('.pin-keys').waitFor();
     for (const digit of ['1', '2', '3', '4']) await offline.locator('.pin-keys .pin-digit').filter({ hasText: new RegExp(`^${digit}$`) }).click();
     await offline.locator('.pin-actions button.primary').click();
-    await until(() => offline.locator('.total-price').last().innerText(), '¥140.00 CNY');
-    await offline.getByRole('button', { name: '人工优惠 / 调整应收' }).click();
-    await offline.getByRole('checkbox', { name: /已核实顾客尚未付款/ }).check();
+    await until(() => offline.locator('.collect .counter-amount').textContent(), '¥140');
+    await offline.getByRole('button', { name: '改应收' }).click();
+    await offline.getByRole('checkbox', { name: /已确认顾客还没付款/ }).check();
     await offline.getByRole('button', { name: '开始调价' }).click();
     await offline.getByLabel('整单优惠值').fill('35');
-    await offline.getByPlaceholder('例如：瑕疵品优惠、摊主特批').fill('离线现场优惠');
+    await offline.getByLabel('调价原因（选填）').fill('离线现场优惠');
     await offline.getByLabel('调价确认密码').fill('1234');
     await offline.getByRole('button', { name: '保存优惠' }).click();
     await offline.getByRole('dialog').waitFor({ state: 'hidden' });
-    await until(() => offline.locator('.total-price').last().innerText(), '¥35.00 CNY');
-    await offline.getByRole('button', { name: '顾客已核对新的应收金额' }).click();
+    await offline.getByRole('heading', { name: '¥35.00 CNY', exact: true }).waitFor();
+    await offline.getByRole('button', { name: '顾客已核对新金额' }).click();
+    await offline.getByRole('button', { name: '刚好', exact: true }).click();
     await offline.getByRole('button', { name: '确认已收款', exact: true }).click();
-    await offline.getByText('当前没有待付款订单。', { exact: true }).waitFor();
+    await offline.getByRole('button', { name: '已交货，完成' }).click();
+    await offline.getByRole('heading', { name: '没有待付款的订单' }).waitFor();
     await offlineContext.close();
+    activePage = page;
     console.log('OK 生产构建：备份恢复、离线冷启动、活动满减下单、PIN人工调价收款');
   }
 
@@ -189,14 +198,13 @@ try {
   await page.getByRole('button', { name: /提交订单/ }).click();
   await page.waitForURL('**/kiosk/order/*');
   const canceledOrderId = page.url().split('/').pop();
-  await page.evaluate(async orderId => {
-    const { useApp } = await import('/src/store.ts');
-    useApp.getState().unlockStaff();
-    useApp.getState().setCurrentOrder(orderId);
-  }, canceledOrderId);
+  await page.getByRole('button', { name: '摊主接手' }).click();
+  for (const digit of '1234') await page.locator('.pin-keys .pin-digit').filter({ hasText: digit }).click();
+  await page.locator('.pin-actions button.primary').click();
+  await page.getByRole('button', { name: '更多', exact: true }).click();
   await page.getByRole('button', { name: '取消订单', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: '确认取消', exact: true }).click();
-  await page.getByText('该订单已取消', { exact: true }).waitFor();
+  await page.getByRole('status').filter({ hasText: '已取消' }).waitFor();
   const returnButton = page.getByRole('button', { name: '返回游客菜单', exact: true });
   assert.equal(await returnButton.count(), 1, '取消后应有返回游客菜单按钮');
   assert.equal(await page.getByRole('button', { name: '确认已收款', exact: true }).count(), 0);
@@ -216,7 +224,7 @@ try {
   // A cancellation from another staff screen is picked up by polling; returning is public.
   await page.setViewportSize({ width: 1180, height: 820 });
   await page.locator('.add-btn').first().click();
-  await page.locator('.kiosk-side-cart').getByRole('button', { name: '去结算', exact: true }).click();
+
   await page.getByRole('button', { name: '现金', exact: true }).click();
   await page.getByRole('button', { name: /提交订单/ }).click();
   await page.waitForURL('**/kiosk/order/*');
@@ -225,16 +233,18 @@ try {
     const { voidOrder } = await import('/src/services/orders.ts');
     await voidOrder(orderId, '后台核实未收款');
   }, remoteCanceledId);
-  await page.getByText('该订单已取消', { exact: true }).waitFor();
+  await page.getByRole('status').filter({ hasText: '已取消' }).waitFor();
   await page.getByRole('button', { name: '返回游客菜单', exact: true }).click();
   await page.waitForURL(base + 'kiosk');
   await page.locator('.menu-card').first().waitFor();
   await page.locator('.add-btn').first().click();
-  await until(() => page.locator('.side-cart-total strong').innerText(), '¥40.00 CNY');
+  await until(() => page.locator('.side-cart-total strong').innerText(), '¥40');
   assert.deepEqual(errors, []);
   console.log('OK 手机与横屏：支付中取消、后台取消后轮询更新、返回菜单、会话复位及再次加购');
 } catch (e) {
-  await page.screenshot({ path: 'test-results/promotions/failure.png', fullPage: true });
-  console.error(await page.locator('body').innerText());
+  if (!activePage.isClosed()) {
+    await activePage.screenshot({ path: 'test-results/promotions/failure.png', fullPage: true }).catch(() => {});
+    console.error(activePage.url(), await activePage.locator('body').innerText().catch(() => ''));
+  }
   throw e;
 } finally { await context.close(); await browser.close(); }

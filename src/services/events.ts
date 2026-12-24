@@ -91,11 +91,29 @@ export async function updateEvent(
     const dateErr = validateEventDates(nextStart ?? null, nextEnd ?? null);
     if (dateErr) throw new DomainError(dateErr);
   }
-  if (patch.currency && patch.currency !== current.currency) {
-    const row = await ex().readOne<{ c: number }>('SELECT COUNT(*) AS c FROM orders WHERE event_id = ?', [id]);
-    if (Number(row?.c ?? 0) > 0) {
-      throw new DomainError('本场已有订单，不能再更改币种');
-    }
+  const changingCurrency = patch.currency !== undefined && patch.currency !== current.currency;
+  const steps: Step[] = [];
+  if (changingCurrency) {
+    if (current.status !== 'draft') throw new DomainError('开场后不能再更改币种');
+    steps.push(
+      {
+        t: 'assert',
+        sql: `SELECT COUNT(*) FROM events e WHERE e.id = ? AND e.status = 'draft'
+              AND NOT EXISTS (SELECT 1 FROM orders WHERE event_id = e.id)
+              AND NOT EXISTS (SELECT 1 FROM cash_movements WHERE event_id = e.id)
+              AND NOT EXISTS (SELECT 1 FROM settlements WHERE event_id = e.id)`,
+        params: [id], equals: 1, message: '本场已开场或有收支记录，不能再更改币种'
+      },
+      {
+        t: 'run',
+        sql: `UPDATE event_variant_configs SET event_price_minor = (
+                SELECT p.default_price_minor FROM product_variants v JOIN products p ON p.id = v.product_id
+                WHERE v.id = event_variant_configs.variant_id AND p.default_currency = ?
+              ) WHERE event_id = ?`,
+        params: [patch.currency!, id]
+      },
+      { t: 'run', sql: 'DELETE FROM settings WHERE key = ?', params: [`promotions.${id}`] }
+    );
   }
   const fields: [string, unknown][] = [];
   for (const key of ['name', 'start_date', 'end_date', 'timezone', 'booth_number', 'currency', 'note'] as const) {
@@ -104,6 +122,7 @@ export async function updateEvent(
   }
   if (!fields.length) return;
   await ex().tx([
+    ...steps,
     {
       t: 'run',
       sql: `UPDATE events SET ${fields.map(([c]) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`,
@@ -117,7 +136,7 @@ export async function activateEvent(id: string): Promise<void> {
   const ev = await getEvent(id);
   if (!ev) throw new DomainError('展会不存在');
   if (ev.status === 'active') return;
-  if (ev.status === 'closed') throw new DomainError('已收摊的展会请使用「重新打开」功能');
+  if (ev.status === 'closed') throw new DomainError('本场已经收摊，请选择「重新打开」');
   const active = await getActiveEvent();
   if (active && active.id !== id) {
     const activePending = await ex().readOne<{ c: number }>(
@@ -125,7 +144,7 @@ export async function activateEvent(id: string): Promise<void> {
       [active.id]
     );
     if (Number(activePending?.c ?? 0) > 0) {
-      throw new DomainError(`当前进行中的展会「${active.name}」还有 ${activePending?.c} 笔待付款订单未处理，请先处理后再切换开场`);
+      throw new DomainError(`「${active.name}」还有 ${activePending?.c} 笔待付款。请先处理这些订单，再为下一场开场`);
     }
   }
   const issues = await checkEventReady(id);
@@ -137,7 +156,7 @@ export async function activateEvent(id: string): Promise<void> {
       sql: "SELECT COUNT(*) FROM orders o JOIN events e ON e.id = o.event_id WHERE e.status = 'active' AND e.id <> ? AND o.status = 'pending_payment'",
       params: [id],
       equals: 0,
-      message: '当前进行中的展会还有待付款订单未处理，不能直接切换开场'
+      message: '上一场还有待付款订单，请先处理'
     },
     ...(active && active.id !== id
       ? [
@@ -155,57 +174,50 @@ export async function checkEventReady(id: string): Promise<string[]> {
   const ev = await getEvent(id);
   if (!ev) return ['展会不存在'];
 
-  const cfgRows = await ex().read<{ c: number }>(
-    'SELECT COUNT(*) AS c FROM event_variant_configs WHERE event_id = ? AND enabled = 1',
+  type CheckRow = {
+    product_name: string;
+    variant_name: string;
+    type: string;
+    event_price_minor: number | null;
+    has_inventory: number;
+    bundle_incomplete: number;
+  };
+  const rows = await ex().read<CheckRow>(
+    `SELECT p.name AS product_name, v.name AS variant_name, p.type, c.event_price_minor,
+            i.variant_id IS NOT NULL AS has_inventory,
+            p.type = 'bundle' AND (
+              NOT EXISTS (SELECT 1 FROM bundle_components bc WHERE bc.bundle_variant_id = c.variant_id)
+              OR EXISTS (SELECT 1 FROM bundle_components bc
+                         WHERE bc.bundle_variant_id = c.variant_id AND NOT EXISTS (
+                           SELECT 1 FROM inventory bi WHERE bi.event_id = c.event_id AND bi.variant_id = bc.component_variant_id))
+            ) AS bundle_incomplete
+     FROM event_variant_configs c
+     JOIN product_variants v ON v.id = c.variant_id AND v.archived = 0
+     JOIN products p ON p.id = v.product_id AND p.archived = 0
+     LEFT JOIN inventory i ON i.event_id = c.event_id AND i.variant_id = c.variant_id
+     WHERE c.event_id = ? AND c.enabled = 1 ORDER BY c.sort_order, p.name, v.name`,
     [id]
   );
-  if (Number(cfgRows[0]?.c ?? 0) === 0) issues.push('没有启用任何参展商品');
-
-  const missingPrice = await ex().read<{ variant_name: string }>(
-    `SELECT v.name AS variant_name FROM event_variant_configs c
-     JOIN product_variants v ON v.id = c.variant_id
-     JOIN products p ON p.id = v.product_id
-     WHERE c.event_id = ? AND c.enabled = 1 AND p.type <> 'gift' AND c.event_price_minor IS NULL`,
-    [id]
-  );
-  if (missingPrice.length) {
-    issues.push(`${missingPrice.length} 个启用商品未设置本场价格`);
+  function describe(items: CheckRow[]) {
+    const first = items[0];
+    const name = [first.product_name, ['默认', '默认规格'].includes(first.variant_name) ? null : first.variant_name].filter(Boolean).join(' · ');
+    return `「${name}」${items.length > 1 ? `等 ${items.length} 个规格` : ''}`;
   }
-
-  // 套装没有自己的库存，它消耗成分库存；normal/gift 需要自身初始库存
-  const noInventory = await ex().read<{ variant_name: string }>(
-    `SELECT v.name AS variant_name FROM event_variant_configs c
-     JOIN product_variants v ON v.id = c.variant_id
-     JOIN products p ON p.id = v.product_id
-     WHERE c.event_id = ? AND c.enabled = 1 AND p.type IN ('normal','gift')
-       AND NOT EXISTS (SELECT 1 FROM inventory i WHERE i.event_id = c.event_id AND i.variant_id = c.variant_id)`,
-    [id]
-  );
-  if (noInventory.length) {
-    issues.push(`${noInventory.length} 个库存商品未设置初始库存`);
-  }
-
-  const badBundle = await ex().read<{ variant_name: string }>(
-    `SELECT v.name AS variant_name FROM event_variant_configs c
-     JOIN product_variants v ON v.id = c.variant_id
-     JOIN products p ON p.id = v.product_id
-     WHERE c.event_id = ? AND c.enabled = 1 AND p.type = 'bundle'
-       AND (NOT EXISTS (SELECT 1 FROM bundle_components bc WHERE bc.bundle_variant_id = c.variant_id)
-            OR EXISTS (SELECT 1 FROM bundle_components bc
-                       WHERE bc.bundle_variant_id = c.variant_id
-                         AND NOT EXISTS (SELECT 1 FROM inventory i
-                                         WHERE i.event_id = c.event_id AND i.variant_id = bc.component_variant_id)))`,
-    [id]
-  );
-  if (badBundle.length) {
-    issues.push(`${badBundle.length} 个套装缺少成分或成分未设置初始库存`);
-  }
+  if (!rows.length) issues.push('请先把商品加入本场并上架');
+  const missingPrice = rows.filter(r => r.type !== 'gift' && r.event_price_minor == null);
+  if (missingPrice.length) issues.push(`${describe(missingPrice)}未设置本场价格`);
+  const noStock = rows.filter(r => (r.type === 'normal' || r.type === 'gift') && !r.has_inventory);
+  if (noStock.length) issues.push(`${describe(noStock)}未设置初始库存`);
+  const bundles = rows.filter(r => r.bundle_incomplete);
+  if (bundles.length) issues.push(`请检查${describe(bundles)}的套装内容，为每件单品填写初始库存`);
 
   const methods = await getEventPaymentMethods(id);
-  if (!methods.length) issues.push('没有启用任何支付方式');
+  if (!methods.length && rows.some(r => r.type !== 'gift' && r.event_price_minor !== 0)) {
+    issues.push('请至少勾选一种收款方式');
+  }
   const incompleteQr = methods.filter((m) => m.type === 'qr_payment' && !m.qr_asset_id);
   if (incompleteQr.length) {
-    issues.push(`收款码未上传：${incompleteQr.map((m) => m.name).join('、')}`);
+    issues.push(`「${incompleteQr.map((m) => m.name).join('」「')}」的收款码未上传，请先添加图片`);
   }
   return issues;
 }
@@ -287,7 +299,7 @@ export async function reopenEvent(id: string, reason: string): Promise<void> {
   if (ev.status !== 'closed') throw new DomainError('只有已收摊的展会可以重新打开');
   const active = await getActiveEvent();
   if (active && active.id !== id) {
-    throw new DomainError(`已有进行中的展会「${active.name}」，不能同时开启两场`);
+    throw new DomainError(`「${active.name}」还在营业，请先收摊`);
   }
   await ex().tx([
     {
@@ -295,7 +307,7 @@ export async function reopenEvent(id: string, reason: string): Promise<void> {
       sql: "SELECT COUNT(*) FROM events WHERE status = 'active' AND id <> ?",
       params: [id],
       equals: 0,
-      message: '已有进行中的展会，不能同时开启两场'
+      message: '另一场展会还在营业，请先收摊'
     },
     { t: 'run', sql: "UPDATE events SET status = 'active', updated_at = ? WHERE id = ? AND status = 'closed'", params: [nowIso(), id], expectChanges: 1 },
     auditStep('event.reopen', 'event', id, { reason })
@@ -306,19 +318,27 @@ export async function reopenEvent(id: string, reason: string): Promise<void> {
 export async function deleteDraftEvent(id: string): Promise<void> {
   const ev = await getEvent(id);
   if (!ev) throw new DomainError('展会不存在');
-  if (ev.status !== 'draft') throw new DomainError('只有草稿状态的展会可以删除');
+  if (ev.status !== 'draft') throw new DomainError('只能删除准备中的展会');
   const counts = await Promise.all([
     ex().readOne<{ c: number }>('SELECT COUNT(*) AS c FROM orders WHERE event_id = ?', [id]),
     ex().readOne<{ c: number }>('SELECT COUNT(*) AS c FROM inventory_transactions WHERE event_id = ?', [id]),
     ex().readOne<{ c: number }>('SELECT COUNT(*) AS c FROM cash_movements WHERE event_id = ?', [id])
   ]);
   const total = counts.reduce((a, r) => a + Number(r?.c ?? 0), 0);
-  if (total > 0) throw new DomainError('该展会已有业务数据，不能删除');
+  if (total > 0) throw new DomainError('本场已有订单、库存或收支记录，无法删除');
   await ex().tx([
     { t: 'run', sql: 'DELETE FROM event_variant_configs WHERE event_id = ?', params: [id] },
     { t: 'run', sql: 'DELETE FROM event_payment_methods WHERE event_id = ?', params: [id] },
     { t: 'run', sql: 'DELETE FROM inventory WHERE event_id = ?', params: [id] },
-    { t: 'run', sql: 'DELETE FROM events WHERE id = ?', params: [id], expectChanges: 1 }
+    { t: 'run', sql: "DELETE FROM events WHERE id = ? AND status = 'draft'", params: [id], expectChanges: 1 },
+    { t: 'run', sql: 'DELETE FROM settings WHERE key = ?', params: [`promotions.${id}`] },
+    {
+      t: 'run',
+      sql: `UPDATE settings SET value = COALESCE((
+              SELECT id FROM events ORDER BY (status = 'active') DESC, created_at DESC, id LIMIT 1
+            ), '') WHERE key = 'app.current_event_id' AND value = ?`,
+      params: [id]
+    }
   ]);
 }
 
@@ -393,6 +413,12 @@ export async function updateConfig(
   patch: Partial<Omit<EventVariantConfig, 'event_id' | 'variant_id'>>
 ): Promise<void> {
   const ev = await getEvent(eventId);
+  if (patch.purchase_limit != null && (!Number.isSafeInteger(patch.purchase_limit) || patch.purchase_limit < 1)) {
+    throw new DomainError('限购数量请填大于 0 的整数，不限购就留空');
+  }
+  if (patch.event_price_minor != null && (!Number.isSafeInteger(patch.event_price_minor) || patch.event_price_minor < 0)) {
+    throw new DomainError('请填写正确的本场价格');
+  }
   if (ev?.status === 'closed' && patch.event_price_minor !== undefined) {
     throw new DomainError('展会已收摊，不能改价');
   }
@@ -485,7 +511,7 @@ export async function removeVariantsFromEvent(eventId: string, variantIds: strin
     throw new DomainError(
       `${held
         .map((h) => `「${h.product_name}」还有 ${h.reserved_stock} 件被待付款订单占用`)
-        .join('；')}，请先处理那些订单`
+        .join('；')}，请先处理这些订单`
     );
   }
   const steps: Step[] = variantIds.map((variantId) => ({
@@ -517,7 +543,7 @@ export async function createPaymentMethod(input: {
   confirm_requires_pin?: boolean;
 }): Promise<string> {
   const name = input.name.trim();
-  if (!name) throw new DomainError('支付方式名称不能为空');
+  if (!name) throw new DomainError('请填写收款方式名称');
   const id = newId();
   await ex().tx([
     {
@@ -557,7 +583,7 @@ export async function updatePaymentMethod(
     if (v === undefined) continue;
     if (key === 'name') {
       const trimmed = String(v).trim();
-      if (!trimmed) throw new DomainError('支付方式名称不能为空');
+      if (!trimmed) throw new DomainError('请填写收款方式名称');
       fields.push([col, trimmed]);
       continue;
     }
@@ -587,6 +613,32 @@ export async function getEventPaymentMethods(eventId: string): Promise<EventPaym
      ORDER BY e.sort_order, m.name`,
     [eventId]
   );
+}
+
+/** 只更改本场的一项支付方式。旧备份中的全局停用项在其他场次仍保持停用。 */
+export async function setEventPaymentEnabled(eventId: string, methodId: string, enabled: boolean): Promise<void> {
+  const steps: Step[] = [];
+  if (enabled) {
+    steps.push(
+      {
+        t: 'run',
+        sql: `UPDATE event_payment_methods SET enabled = 0
+              WHERE payment_method_id = ? AND EXISTS (SELECT 1 FROM payment_methods WHERE id = ? AND enabled = 0)`,
+        params: [methodId, methodId]
+      },
+      { t: 'run', sql: 'UPDATE payment_methods SET enabled = 1 WHERE id = ?', params: [methodId] },
+      {
+        t: 'run',
+        sql: `INSERT INTO event_payment_methods (event_id, payment_method_id, enabled, sort_order)
+              VALUES (?, ?, 1, (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM event_payment_methods WHERE event_id = ?))
+              ON CONFLICT(event_id, payment_method_id) DO UPDATE SET enabled = 1`,
+        params: [eventId, methodId, eventId]
+      }
+    );
+  } else {
+    steps.push({ t: 'run', sql: 'UPDATE event_payment_methods SET enabled = 0 WHERE event_id = ? AND payment_method_id = ?', params: [eventId, methodId] });
+  }
+  await ex().tx(steps);
 }
 
 export async function setEventPaymentMethods(

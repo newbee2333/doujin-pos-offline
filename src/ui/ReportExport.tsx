@@ -10,7 +10,7 @@ const CSV_OPTIONS = [
   { name: '库存', description: '当前实物、预留和可售数量', export: exportInventoryCsv },
   { name: '库存流水', description: '每次库存变化及对应订单', export: exportInventoryTransactionsCsv },
   { name: '商品销售汇总', description: '各商品的销售数量与金额', export: exportProductSalesCsv },
-  { name: '付款汇总', description: '各付款方式的收款、退款和净流入', export: exportPaymentSummaryCsv }
+  { name: '付款汇总', description: '各收款方式的收款、退款和净收款', export: exportPaymentSummaryCsv }
 ];
 
 function download(name: string, blob: Blob) {
@@ -59,16 +59,16 @@ export default function ReportExport({ eventId, eventName }: { eventId: string; 
 
   return <section className="card" aria-labelledby="report-export-title">
     <h2 id="report-export-title">导出营业报表</h2>
-    <p className="small muted">打开先看销售额、退款和净销售额，下方分组查看订单、钱箱及畅销商品。完整记录在后面的工作表中，金额按元／日元显示。</p>
+    <p className="small muted">包含销售、退款和现金汇总，以及订单、商品和库存明细。</p>
     <button className="primary" disabled={busy} onClick={() => void run('xlsx')}>
-      {busy ? '正在生成报表…' : '导出 Excel 营业报表'}
+      {busy && <span className="spinner" />}导出 Excel 营业报表
     </button>
-    <p className="tiny muted">含 8 张工作表，可用 Excel、Numbers 或 WPS 打开。无需联网。</p>
-    {savedName ? <p className="small" role="status">已发起下载：{savedName}。请在下载列表或「文件」中确认保存。</p> : null}
+    <p className="tiny muted">共 8 张工作表，可离线导出。</p>
+    {savedName ? <p className="small" role="status">请在下载列表或「文件」中查看 {savedName}。</p> : null}
     <ErrorBox message={error} />
     <details style={{ marginTop: 'var(--sp-3)' }}>
-      <summary>更多导出：原始 CSV</summary>
-      <p className="small muted">供已有分析工具使用，保留原字段和英文状态。金额单位为分（CNY）或日元（JPY）；直接阅读推荐使用上面的 Excel 报表。</p>
+      <summary>按表导出 CSV</summary>
+      <p className="small muted">CSV 里的人民币按分记录，日元按日元记录。想直接看元，请导出 Excel。</p>
       <label className="field">
         <span>选择 CSV 内容</span>
         <select value={csvIndex} disabled={busy} onChange={e => setCsvIndex(Number(e.target.value))}>
@@ -77,6 +77,6 @@ export default function ReportExport({ eventId, eventName }: { eventId: string; 
       </label>
       <button className="small" disabled={busy} onClick={() => void run('csv')}>导出所选 CSV</button>
     </details>
-    <p className="tiny muted" style={{ marginTop: 'var(--sp-3)' }}>报表用于阅读与分析，不作为数据库恢复文件。</p>
+    <p className="tiny muted" style={{ marginTop: 'var(--sp-3)' }}>要换设备或恢复数据，请到「备份与恢复」导出备份。</p>
   </section>;
 }

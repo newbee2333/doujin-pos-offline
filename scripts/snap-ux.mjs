@@ -35,11 +35,11 @@ async function gotoStaff(path) {
 
 // ── 准备：建库 → 建展会 → 建商品 → 开场
 await page.goto(BASE, { waitUntil: 'networkidle' });
-await page.waitForFunction(() => /准备本地数据库|Doujin POS/.test(document.body.innerText || ''), {
+await page.waitForFunction(() => /从空白开始|当前环境不能营业|无法打开本机数据/.test(document.body.innerText || ''), {
   timeout: 45000
 });
-if (await page.getByRole('button', { name: '建立新的空数据库' }).count()) {
-  await page.getByRole('button', { name: '建立新的空数据库' }).click();
+if (await page.getByRole('button', { name: '从空白开始' }).count()) {
+  await page.getByRole('button', { name: '从空白开始' }).click();
   await page.waitForTimeout(600);
 }
 await gotoStaff('staff/events');
@@ -93,14 +93,14 @@ for (const r of rows) {
   }
 }
 
-const payCard = page.locator('div.card').filter({ hasText: '支付方式' }).last();
+const payCard = page.locator('div.card').filter({ hasText: '收款方式' }).last();
 const cashRow = payCard.locator('div.row').filter({ hasText: '现金' }).first();
 const boxes = cashRow.locator('input[type="checkbox"]');
 for (let i = 0; i < (await boxes.count()); i++) await boxes.nth(i).check();
 await page.waitForTimeout(600);
 await page.getByRole('button', { name: '开场', exact: true }).click();
 await page.waitForTimeout(1000);
-const opened = (await page.evaluate(() => document.body.innerText)).includes('进行中');
+const opened = (await page.evaluate(() => document.body.innerText)).includes('营业中');
 console.log('展会已开场：', opened);
 
 // ── 1. 游客菜单：卡片直接加入

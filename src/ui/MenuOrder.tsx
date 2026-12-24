@@ -3,7 +3,7 @@ import type { MenuItem } from '../domain/types';
 import { saveMenuOrder } from '../services/events';
 import { errorMessage } from '../store';
 import MenuCard from './MenuCard';
-import { ErrorBox } from './components';
+import { ErrorBox, Modal } from './components';
 
 export default function MenuOrder({ eventId, items, onClose, onSaved }: {
   eventId: string; items: MenuItem[]; onClose: () => void; onSaved: () => void;
@@ -32,6 +32,15 @@ export default function MenuOrder({ eventId, items, onClose, onSaved }: {
     window.addEventListener('pointerup', stop);
     window.addEventListener('pointercancel', stop);
     window.addEventListener('blur', stop);
+    return () => {
+      window.removeEventListener('pointerup', stop);
+      window.removeEventListener('pointercancel', stop);
+      window.removeEventListener('blur', stop);
+      if (gesture.current) clearTimeout(gesture.current.timer);
+    };
+  }, []);
+  useEffect(() => {
+    if (!drag) return;
     let frame: number;
     const tick = () => {
       const g = gesture.current;
@@ -47,19 +56,21 @@ export default function MenuOrder({ eventId, items, onClose, onSaved }: {
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
-    return () => { window.removeEventListener('pointerup', stop); window.removeEventListener('pointercancel', stop); window.removeEventListener('blur', stop); cancelAnimationFrame(frame); if (gesture.current) clearTimeout(gesture.current.timer); };
-  }, []);
-  return <div className="menu-order" role="dialog" aria-modal="true" aria-label="调整菜单顺序">
-    <div className="row"><h2>调整菜单顺序</h2><span className="spacer" />
+    return () => cancelAnimationFrame(frame);
+  }, [drag]);
+  return <Modal className="menu-order" title="调整菜单顺序"
+    subheader={<>
+      <p className="small muted">长按拖动，或点「前移」「后移」。只调整本场菜单。</p>
+      <ErrorBox message={error} />
+    </>}
+    actions={<>
       <button disabled={busy || !!drag} onClick={onClose}>取消</button>
       <button className="primary" disabled={busy || !!drag} onClick={async () => {
         setBusy(true); setError(null);
         try { await saveMenuOrder(eventId, draft.map(item => item.variant_id)); onSaved(); }
         catch (e) { setError(errorMessage(e)); setBusy(false); }
-      }}>{busy ? '保存中…' : '保存顺序'}</button>
-    </div>
-    <p className="muted">长按商品后拖动；靠近上下边缘可滚动。也可用前移、后移按钮。顺序仅应用于本场展会。</p>
-    <ErrorBox message={error} />
+      }}>{busy && <span className="spinner" />}保存顺序</button>
+    </>}>
     <div className="menu-order-scroll" ref={area}>
       <div className="menu-grid">{draft.map((item, index) => <div key={item.variant_id} data-order-id={item.variant_id}
         className={`menu-order-item${drag === item.variant_id ? ' dragging' : ''}`}
@@ -86,12 +97,13 @@ export default function MenuOrder({ eventId, items, onClose, onSaved }: {
         }}
         onPointerUp={stop} onPointerCancel={stop}>
         <div className="menu-order-cover" aria-hidden="true" ref={node => { node?.setAttribute('inert', ''); }}><MenuCard item={item} onOpenDetail={() => {}} /></div>
-        <div className="row"><span className="muted">{index + 1}</span><span className="spacer" />
-          <button disabled={busy || index === 0} aria-label={`前移 ${item.product_name}`} onClick={() => move(item.variant_id, draft[index - 1].variant_id)}>前移</button>
-          <button disabled={busy || index === draft.length - 1} aria-label={`后移 ${item.product_name}`} onClick={() => move(item.variant_id, draft[index + 1].variant_id)}>后移</button>
+        <span className="position-number">{index + 1}</span>
+        <div className="row">
+          <button disabled={busy || index === 0} aria-label={`前移 ${item.product_name} ${item.variant_name}`} onClick={() => move(item.variant_id, draft[index - 1].variant_id)}>前移</button>
+          <button disabled={busy || index === draft.length - 1} aria-label={`后移 ${item.product_name} ${item.variant_name}`} onClick={() => move(item.variant_id, draft[index + 1].variant_id)}>后移</button>
         </div>
       </div>)}</div>
     </div>
     {drag ? <div className="menu-order-ghost" ref={ghost} aria-hidden="true"><MenuCard item={draft.find(item => item.variant_id === drag)!} /></div> : null}
-  </div>;
+  </Modal>;
 }

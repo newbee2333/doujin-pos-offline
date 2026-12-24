@@ -20,7 +20,7 @@ const base = process.env.SMOKE_BASE ?? 'https://doujin-pos-offline.pages.dev';
     ['售罄覆盖层 sold-veil', code.includes('sold-veil') || style.includes('sold-veil')],
     ['减少动效 prefers-reduced-motion', style.includes('prefers-reduced-motion')],
     ['支付方式 PIN 开关 confirm_requires_pin', code.includes('confirm_requires_pin')],
-    ['开关文案 确认需输密码', code.includes('确认需输密码')]
+    ['开关文案 收款时验证密码', code.includes('收款时验证密码')]
   ];
   for (const [label, pass] of rows) {
     console.log('  ' + label.padEnd(30), pass ? '✅' : '❌');

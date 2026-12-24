@@ -16,6 +16,7 @@ import type {
   Payment,
   PaymentMethodType,
   ProductType,
+  StockComponent,
   Refund,
   OrderSource
 } from '../domain/types';
@@ -99,7 +100,7 @@ export async function buildOrderPlan(
 ): Promise<OrderPlan> {
   const event = await getEvent(eventId);
   if (!event) throw new DomainError('展会不存在');
-  if (event.status !== 'active') throw new DomainError('展会未在开始状态，不能下单');
+  if (event.status !== 'active') throw new DomainError('本场暂不接单，请联系摊主');
 
   if (!lines.length) throw new OrderValidationError(['购物车是空的']);
   if (opts.source === 'kiosk' && (opts.manual || lines.some(l => l.manual))) throw new DomainError('游客不能设置人工优惠');
@@ -130,13 +131,13 @@ export async function buildOrderPlan(
   for (const line of lines) {
     const ctx = ctxMap.get(line.variantId);
     if (!ctx) {
-      issues.push('购物车里有已不存在的商品');
+      issues.push('有商品已下架，请重新核对购物车');
       cannotQuote = true;
       continue;
     }
     const qty = line.quantity;
     if (!Number.isInteger(qty) || qty <= 0) {
-      issues.push('商品数量必须为正整数');
+      issues.push('商品数量请填大于 0 的整数');
       cannotQuote = true;
       continue;
     }
@@ -156,7 +157,7 @@ export async function buildOrderPlan(
         continue;
       }
       if (ctx.kiosk_visible !== 1) {
-        issues.push(`「${ctx.product_name}」不对游客开放`);
+        issues.push(`「${ctx.product_name}」暂时不能下单`);
         continue;
       }
     }
@@ -191,7 +192,7 @@ export async function buildOrderPlan(
     if (ctx.product_type === 'bundle') {
       const comps = bundleMap.get(ctx.variant_id) ?? [];
       if (!comps.length) {
-        issues.push(`套装「${ctx.product_name}」没有配置成分`);
+        issues.push(`套装「${ctx.product_name}」还没选好套装内的商品，请联系摊主`);
         continue;
       }
       perUnitComponents = comps.map((c) => ({
@@ -249,7 +250,7 @@ export async function buildOrderPlan(
       const inv = invMap.get(variantId);
       const available = inv ? inv.physical_stock - inv.reserved_stock : 0;
       if (available < need) {
-        issues.push(`库存不足：${inv?.name ?? variantId} 可用 ${available}，本单需要 ${need}`);
+        issues.push(`「${inv?.name || '商品'}」库存不足，还剩 ${available} 件，本单需要 ${need} 件`);
       }
     }
   }
@@ -343,7 +344,7 @@ function insertOrderSteps(
       sql: "SELECT CASE WHEN (SELECT status FROM events WHERE id = ?) = 'active' THEN 1 ELSE 0 END",
       params: [plan.eventId],
       equals: 1,
-      message: '展会已不在进行状态，订单未提交'
+      message: '本场已停止接单，订单未提交'
     },
     {
       t: 'run',
@@ -521,7 +522,7 @@ export async function createPendingOrder(input: CreatePendingInput): Promise<{ o
   checkExpectedQuote(plan, input);
   let planned = { id: null as string | null, name: null as string | null, type: null as PaymentMethodType | null, instruction: null as string | null, qr: null as string | null };
   if (plan.totalMinor > 0) {
-    if (!input.plannedPaymentMethodId) throw new DomainError('请选择支付方式');
+    if (!input.plannedPaymentMethodId) throw new DomainError('请选择付款方式');
     const m = await ex().readOne<{ id: string; name: string; type: PaymentMethodType; instruction: string | null; qr_asset_id: string | null; enabled: number; event_enabled: number | null }>(
       `SELECT m.id, m.name, m.type, m.instruction, m.qr_asset_id, m.enabled, e.enabled AS event_enabled
        FROM payment_methods m
@@ -529,9 +530,9 @@ export async function createPendingOrder(input: CreatePendingInput): Promise<{ o
        WHERE m.id = ?`,
       [input.eventId, input.plannedPaymentMethodId]
     );
-    if (!m) throw new DomainError('支付方式不存在');
-    if (m.enabled !== 1 || m.event_enabled !== 1) throw new DomainError('该支付方式本场未启用，请更换方式');
-    if (m.type === 'qr_payment' && !m.qr_asset_id) throw new DomainError('该支付方式未上传收款码，请更换方式');
+    if (!m) throw new DomainError('找不到这种付款方式，请重新选择');
+    if (m.enabled !== 1 || m.event_enabled !== 1) throw new DomainError('本场未启用这种付款方式，请换一种');
+    if (m.type === 'qr_payment' && !m.qr_asset_id) throw new DomainError('还没有收款码，请换一种付款方式');
     planned = { id: m.id, name: m.name, type: m.type, instruction: m.instruction, qr: m.qr_asset_id };
   }
 
@@ -579,16 +580,16 @@ export async function staffDirectSale(input: StaffSaleInput): Promise<{ orderId:
      WHERE m.id = ?`,
     [input.eventId, input.paymentMethodId]
   );
-  if (!method && plan.totalMinor > 0) throw new DomainError('支付方式不存在');
+  if (!method && plan.totalMinor > 0) throw new DomainError('找不到这种付款方式，请重新选择');
   if (plan.totalMinor > 0 && (method!.enabled !== 1 || method!.event_enabled !== 1)) {
-    throw new DomainError('该支付方式本场未启用，请更换方式');
+    throw new DomainError('本场未启用这种付款方式，请换一种');
   }
 
   let cashTendered: number | null = null;
   if (plan.totalMinor > 0 && method!.type === 'cash') {
     const tendered = input.tenderedMinor ?? null;
-    if (tendered === null || !Number.isSafeInteger(tendered)) throw new DomainError('现金收款请填写有效实收金额');
-    if (tendered < plan.totalMinor) throw new DomainError('实收金额小于应付金额');
+    if (tendered === null || !Number.isSafeInteger(tendered)) throw new DomainError('请按顾客给的现金填写实收金额');
+    if (tendered < plan.totalMinor) throw new DomainError('实收不足，请核对金额');
     cashTendered = tendered;
   }
 
@@ -627,7 +628,7 @@ export async function confirmPayment(input: ConfirmInput): Promise<void> {
   const order = await ex().readOne<Order>('SELECT * FROM orders WHERE id = ?', [input.orderId]);
   if (!order) throw new DomainError('订单不存在');
   if (order.status !== 'pending_payment') throw new DomainError('只有待付款订单可以确认收款');
-  if (order.pricing_editing || (order.customer_ack_version ?? 0) !== (order.pricing_version ?? 0)) throw new DomainError('金额正在调整或尚未重新确认，请先核对新金额');
+  if (order.pricing_editing || (order.customer_ack_version ?? 0) !== (order.pricing_version ?? 0)) throw new DomainError('金额有调整，请先和顾客重新确认');
   if ((input.expectedPricingVersion ?? 0) !== (order.pricing_version ?? 0)) throw new DomainError('订单金额已变化，请刷新并核对后再收款');
   let confirmedMethod: { id: string; name: string; type: PaymentMethodType } | null = null;
   let cashTendered: number | null = null;
@@ -641,8 +642,8 @@ export async function confirmPayment(input: ConfirmInput): Promise<void> {
     if (!method) throw new DomainError('收款方式不存在');
     if (method.type === 'cash') {
       const tendered = input.tenderedMinor ?? null;
-      if (tendered === null || !Number.isSafeInteger(tendered)) throw new DomainError('现金收款请填写有效实收金额');
-      if (tendered < order.total_minor) throw new DomainError('实收金额小于应付金额');
+      if (tendered === null || !Number.isSafeInteger(tendered)) throw new DomainError('请按顾客给的现金填写实收金额');
+      if (tendered < order.total_minor) throw new DomainError('实收不足，请核对金额');
       cashTendered = tendered;
     }
     confirmedMethod = method;
@@ -787,7 +788,7 @@ export async function recordRefund(input: RefundInput): Promise<void> {
     'SELECT id, name, type FROM payment_methods WHERE id = ?',
     [input.paymentMethodId]
   );
-  if (!method) throw new DomainError('退款渠道不存在');
+  if (!method) throw new DomainError('请重新选择退款方式');
 
   const payment = await ex().readOne<{ id: string }>('SELECT id FROM payments WHERE order_id = ?', [order.id]);
   const components = await ex().read<{ component_variant_id: string; quantity_total: number }>(
@@ -798,8 +799,8 @@ export async function recordRefund(input: RefundInput): Promise<void> {
   );
   for (const c of components) {
     const back = input.returns[c.component_variant_id] ?? 0;
-    if (!Number.isInteger(back) || back < 0) throw new DomainError('返库数量必须为非负整数');
-    if (back > Number(c.quantity_total)) throw new DomainError('返库数量不能超过原售出数量');
+    if (!Number.isInteger(back) || back < 0) throw new DomainError('放回库存的件数请填 0 或正整数');
+    if (back > Number(c.quantity_total)) throw new DomainError('放回库存的件数不能超过原来卖出的件数');
   }
 
   const refundId = newId();
@@ -894,8 +895,8 @@ export async function correctOrder(input: CorrectionInput): Promise<void> {
   );
   for (const c of components) {
     const back = input.returns[c.component_variant_id] ?? 0;
-    if (!Number.isInteger(back) || back < 0) throw new DomainError('返库数量必须为非负整数');
-    if (back > Number(c.quantity_total)) throw new DomainError('返库数量不能超过原售出数量');
+    if (!Number.isInteger(back) || back < 0) throw new DomainError('放回库存的件数请填 0 或正整数');
+    if (back > Number(c.quantity_total)) throw new DomainError('放回库存的件数不能超过原来卖出的件数');
   }
 
   const correctionId = newId();
@@ -960,7 +961,8 @@ export interface OrderFilter {
   to?: string;
   /** 实际支付方式；没有收款记录时回退到计划的支付方式（待付款单）。 */
   paymentMethodId?: string;
-  limit?: number;
+  /** 设为 null 时读取完整的待付款队列。 */
+  limit?: number | null;
 }
 
 export async function countPendingOrders(eventId: string): Promise<number> {
@@ -971,7 +973,7 @@ export async function countPendingOrders(eventId: string): Promise<number> {
   return Number(row?.c ?? 0);
 }
 
-export async function listOrders(filter: OrderFilter = {}): Promise<Order[]> {
+function orderQuery(filter: OrderFilter) {
   const where: string[] = [];
   const params: (string | number)[] = [];
   if (filter.eventId) {
@@ -999,41 +1001,61 @@ export async function listOrders(filter: OrderFilter = {}): Promise<Order[]> {
                  OR (o.planned_payment_method_id = ? AND NOT EXISTS (SELECT 1 FROM payments p2 WHERE p2.order_id = o.id)))`);
     params.push(filter.paymentMethodId, filter.paymentMethodId);
   }
-  if (filter.keyword) {
-    where.push('(CAST(o.human_readable_number AS TEXT) LIKE ? OR EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND (oi.product_name_snapshot LIKE ? OR oi.sku_snapshot LIKE ?)))');
-    const like = `%${filter.keyword}%`;
-    params.push(like, like, like);
+  const keyword = filter.keyword?.trim();
+  if (keyword) {
+    const pickup = keyword.normalize('NFKC').match(/^#\s*(\d+)$/);
+    if (pickup) {
+      where.push('o.human_readable_number = ?');
+      params.push(Number(pickup[1]));
+    } else {
+      where.push(`(CAST(o.human_readable_number AS TEXT) LIKE ? ESCAPE '!'
+        OR EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND
+          (oi.product_name_snapshot LIKE ? ESCAPE '!' OR oi.variant_name_snapshot LIKE ? ESCAPE '!' OR oi.sku_snapshot LIKE ? ESCAPE '!')))`);
+      const like = `%${keyword.replace(/[!%_]/g, '!$&')}%`;
+      params.push(like, like, like, like);
+    }
   }
-  const limit = filter.limit ?? 200;
-  return ex().read<Order>(
-    `SELECT o.* FROM orders o ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-     ORDER BY o.created_at DESC LIMIT ${limit}`,
+  params.push(filter.limit === null ? -1 : filter.limit ?? 200);
+  return {
+    sql: `FROM orders o ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+          ORDER BY o.created_at DESC, o.human_readable_number DESC LIMIT ?`,
     params
-  );
+  };
+}
+
+export async function listOrders(filter: OrderFilter = {}): Promise<Order[]> {
+  const { sql, params } = orderQuery(filter);
+  return ex().read<Order>(`SELECT o.* ${sql}`, params);
 }
 
 export interface OrderSummary extends Order {
   item_summary: string;
+  item_skus: string;
   payment_method_name: string;
 }
 
 /** Batch list presentation fields without recalculating historical prices. */
 export async function listOrderSummaries(filter: OrderFilter = {}): Promise<OrderSummary[]> {
-  const orders = await listOrders(filter);
-  if (!orders.length) return [];
-  const rows = await ex().read<{ id: string; item_summary: string | null; payment_method_name: string | null }>(
-    `SELECT o.id,
-      (SELECT GROUP_CONCAT(oi.product_name_snapshot || CASE WHEN oi.variant_name_snapshot <> '默认规格' THEN ' · ' || oi.variant_name_snapshot ELSE '' END || ' ×' || oi.quantity, '、') FROM order_items oi WHERE oi.order_id = o.id) AS item_summary,
-      COALESCE((SELECT p.method_name_snapshot FROM payments p WHERE p.order_id = o.id LIMIT 1), o.planned_method_name_snapshot) AS payment_method_name
-     FROM orders o WHERE o.id IN (${orders.map(() => '?').join(',')})`, orders.map(order => order.id)
+  const { sql, params } = orderQuery(filter);
+  return ex().read<OrderSummary>(
+    `SELECT o.*,
+      COALESCE((SELECT GROUP_CONCAT(oi.product_name_snapshot || CASE WHEN oi.variant_name_snapshot <> '默认规格' THEN ' · ' || oi.variant_name_snapshot ELSE '' END || ' ×' || oi.quantity, '、') FROM order_items oi WHERE oi.order_id = o.id), '') AS item_summary,
+      COALESCE((SELECT GROUP_CONCAT(oi.sku_snapshot, char(10)) FROM order_items oi WHERE oi.order_id = o.id), '') AS item_skus,
+      COALESCE((SELECT p.method_name_snapshot FROM payments p WHERE p.order_id = o.id LIMIT 1),
+               o.planned_method_name_snapshot, CASE WHEN o.total_minor = 0 THEN '零元发放' ELSE '未指定' END) AS payment_method_name
+     ${sql}`, params
   );
-  const byId = new Map(rows.map(row => [row.id, row]));
-  return orders.map(order => ({ ...order, item_summary: byId.get(order.id)?.item_summary ?? '', payment_method_name: byId.get(order.id)?.payment_method_name ?? '未指定' }));
 }
 
 export interface OrderDetail {
   order: Order;
-  items: (OrderItem & { components: { component_variant_id: string; quantity_total: number; component_name_snapshot: string; sku_snapshot?: string | null }[] })[];
+  items: (OrderItem & {
+    cover_asset_id?: string | null;
+    components: {
+      component_variant_id: string; quantity_total: number; component_name_snapshot: string;
+      sku_snapshot?: string | null; cover_asset_id?: string | null;
+    }[];
+  })[];
   payment: Payment | null;
   refund: Refund | null;
   correction: { id: string; reason: string; created_at: string; returns: { component_variant_id: string; quantity_returned: number }[] } | null;
@@ -1043,9 +1065,20 @@ export interface OrderDetail {
 export async function getOrderDetail(orderId: string): Promise<OrderDetail | null> {
   const order = await ex().readOne<Order>('SELECT * FROM orders WHERE id = ?', [orderId]);
   if (!order) return null;
-  const items = await ex().read<OrderItem>('SELECT * FROM order_items WHERE order_id = ? ORDER BY rowid', [orderId]);
-  const comps = await ex().read<{ order_item_id: string; component_variant_id: string; quantity_total: number; component_name_snapshot: string }>(
-    'SELECT * FROM order_inventory_components WHERE order_item_id IN (SELECT id FROM order_items WHERE order_id = ?)',
+  // 封面只辅助认货。名称、规格和件数都取下单时的快照，改过名或已删除的商品不再配图。
+  const items = await ex().read<OrderItem & { cover_asset_id: string | null }>(
+    `SELECT i.*, CASE WHEN p.name = i.product_name_snapshot AND v.name = i.variant_name_snapshot
+                      THEN p.cover_asset_id END AS cover_asset_id
+     FROM order_items i LEFT JOIN product_variants v ON v.id = i.variant_id
+     LEFT JOIN products p ON p.id = v.product_id AND p.id = i.product_id
+     WHERE i.order_id = ? ORDER BY i.rowid`, [orderId]
+  );
+  const comps = await ex().read<OrderDetail['items'][number]['components'][number] & { order_item_id: string }>(
+    `SELECT c.*, CASE WHEN (p.name || '（' || v.name || '）') = c.component_name_snapshot
+                      THEN p.cover_asset_id END AS cover_asset_id
+     FROM order_inventory_components c LEFT JOIN product_variants v ON v.id = c.component_variant_id
+     LEFT JOIN products p ON p.id = v.product_id
+     WHERE c.order_item_id IN (SELECT id FROM order_items WHERE order_id = ?) ORDER BY c.rowid`,
     [orderId]
   );
   const byItem = new Map<string, typeof comps>();
@@ -1084,54 +1117,43 @@ export async function getOrderDetail(orderId: string): Promise<OrderDetail | nul
 
 /* ------------------------------------------------------------ 游客菜单 */
 
-/**
- * 套装的可用数 = 各成分可用数除以用量后取**最小**的那个。
- *
- * 抽出来是因为有两个调用方需要同一口径：游客菜单和摊主收银台。
- * 收银台原来直接用名册里的 physical_stock，而套装根本没有自己的库存行 ——
- * 于是「成分明明有货」的套装在收银台上显示成售罄，而且点不动。
- *
- * 成分必须直接查 inventory，不能只从 event_variant_configs 里找：
- * 成分可以从本场名册移除、却仍然被在场套装消耗（报表里标「仅作套装成分」）。
- */
-export async function getBundleAvailability(
-  eventId: string,
-  bundleVariantIds: string[]
-): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
-  if (!bundleVariantIds.length) return out;
-
-  const bundleMap = await getBundleComponentsBatch(bundleVariantIds);
-  const componentIds = new Set<string>();
-  for (const comps of bundleMap.values()) for (const c of comps) componentIds.add(c.component_variant_id);
-
-  let available = new Map<string, number>();
-  if (componentIds.size) {
-    const list = Array.from(componentIds);
-    const inv = await ex().read<{ variant_id: string; physical_stock: number; reserved_stock: number }>(
-      `SELECT variant_id, physical_stock, reserved_stock FROM inventory
-       WHERE event_id = ? AND variant_id IN (${list.map(() => '?').join(',')})`,
-      [eventId, ...list]
-    );
-    available = new Map(inv.map((r) => [r.variant_id, r.physical_stock - r.reserved_stock]));
+/** 库存独立于参展名单，未单独上架的成分也会被套装消耗。 */
+async function getBundleStock(eventId: string, ids: string[]) {
+  const map = new Map<string, StockComponent[]>();
+  if (!ids.length) return map;
+  const rows = await ex().read<StockComponent & { bundleId: string }>(
+    `SELECT b.bundle_variant_id AS bundleId, b.component_variant_id AS variantId, b.quantity,
+            COALESCE(i.physical_stock - i.reserved_stock, 0) AS available, c.purchase_limit AS "limit"
+     FROM bundle_components b
+     LEFT JOIN inventory i ON i.variant_id = b.component_variant_id AND i.event_id = ?
+     LEFT JOIN event_variant_configs c ON c.variant_id = b.component_variant_id AND c.event_id = ?
+     WHERE b.bundle_variant_id IN (${ids.map(() => '?').join(',')})`,
+    [eventId, eventId, ...ids]
+  );
+  for (const { bundleId, ...part } of rows) {
+    const parts = map.get(bundleId) ?? [];
+    parts.push(part);
+    map.set(bundleId, parts);
   }
+  return map;
+}
 
-  for (const bundleVariantId of bundleVariantIds) {
-    const comps = bundleMap.get(bundleVariantId) ?? [];
-    // 没有成分的套装卖出去不扣任何东西，按 0 处理更安全
-    out.set(
-      bundleVariantId,
-      comps.length
-        ? Math.min(...comps.map((c) => Math.floor((available.get(c.component_variant_id) ?? 0) / c.quantity)))
-        : 0
-    );
-  }
-  return out;
+function bundleCount(parts: StockComponent[] = []) {
+  return parts.length ? Math.min(...parts.map(part => Math.floor(part.available / part.quantity))) : 0;
+}
+
+export async function getBundleAvailability(eventId: string, ids: string[]): Promise<Map<string, number>> {
+  const parts = await getBundleStock(eventId, ids);
+  return new Map(ids.map(id => [id, bundleCount(parts.get(id))]));
 }
 
 export async function getKioskMenu(eventId: string): Promise<MenuItem[]> {
+  return (await getKioskCatalog(eventId))?.items ?? [];
+}
+
+export async function getKioskCatalog(eventId: string) {
   const event = await getEvent(eventId);
-  if (!event) return [];
+  if (!event) return null;
   const rows = await ex().read<{
     variant_id: string;
     product_id: string;
@@ -1171,13 +1193,13 @@ export async function getKioskMenu(eventId: string): Promise<MenuItem[]> {
   );
 
   const bundleIds = rows.filter((r) => r.product_type === 'bundle').map((r) => r.variant_id);
-  const bundleAvailable = await getBundleAvailability(eventId, bundleIds);
+  const components = await getBundleStock(eventId, bundleIds);
   const rules = await getPromotions(eventId);
 
-  return rows.map((r) => {
+  const items: MenuItem[] = rows.map((r) => {
     let available: number | null = null;
     if (r.product_type === 'bundle') {
-      available = bundleAvailable.get(r.variant_id) ?? 0;
+      available = bundleCount(components.get(r.variant_id));
     } else if (r.product_type === 'normal' || r.product_type === 'gift') {
       available = r.physical_stock === null ? 0 : r.physical_stock - (r.reserved_stock ?? 0);
     }
@@ -1198,6 +1220,7 @@ export async function getKioskMenu(eventId: string): Promise<MenuItem[]> {
       currency: event.currency,
       cover_asset_id: r.cover_asset_id,
       available_stock: available,
+      components: components.get(r.variant_id),
       display_stock: r.product_type !== 'non_stock',
       show_exact_stock: r.show_exact_stock,
       low_stock_threshold: r.low_stock_threshold,
@@ -1205,4 +1228,5 @@ export async function getKioskMenu(eventId: string): Promise<MenuItem[]> {
       sort_order: r.sort_order
     };
   });
+  return { event, items, rules };
 }

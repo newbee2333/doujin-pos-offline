@@ -49,15 +49,29 @@ export function AdjustStockModal({
   const showToast = useApp((s) => s.showToast);
   const [type, setType] = useState<AdjustKind>(preset?.type ?? 'restock');
   const [delta, setDelta] = useState(preset ? String(preset.delta) : '');
-  const [reason, setReason] = useState(preset?.reason ?? '');
+  const [reason, setReason] = useState(preset?.reason ?? '补货');
+  const [counted, setCounted] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inv = useAsync(() => getInventory(eventId, variantId), [eventId, variantId]);
 
   const before = inv.data?.physical_stock ?? 0;
-  const d = Number(delta || 0);
+  const counting = type === 'correction';
+  const reserved = inv.data?.reserved_stock ?? 0;
+  const entered = counting ? counted : delta;
+  const d = counting && entered ? Number(entered) - before : Number(entered || 0);
   const after = before + d;
-  const canSubmit = Number.isInteger(d) && d !== 0 && reason.trim().length > 0;
+  const decreasing = type === 'damaged' || type === 'personal' || type === 'lost';
+  let issue = '';
+  if (entered) {
+    if (!Number.isSafeInteger(d) || !Number.isSafeInteger(after)) issue = '请填写整数件数';
+    else if (d === 0) issue = counting ? '盘点件数与账面相同，无需调整。' : '请填写要增减的件数。';
+    else if (type === 'restock' && d < 0) issue = '补货请填正数。减少库存时请选择报损或盘点调整。';
+    else if (decreasing && d > 0) issue = '要减少库存，请填负数，例如减少 2 件填 -2。';
+    else if (after < 0) issue = `现在只有 ${before} 件，请核对数量。`;
+    else if (after < reserved) issue = `有 ${reserved} 件已留给待付款订单，请先确认收款或取消订单。`;
+  }
+  const canSubmit = !!inv.data && !!entered && !issue && !!reason.trim();
 
   /** 在当前数量上累加。空值当 0，所以第一次点 +5 就是 5。 */
   const bump = (n: number) => setDelta(String((Number(delta) || 0) + n));
@@ -65,7 +79,7 @@ export function AdjustStockModal({
   return (
     <Modal
       title={`库存调整：${name}`}
-      onClose={onClose}
+      onClose={busy ? undefined : onClose}
       actions={
         <>
           <button onClick={onClose} disabled={busy}>
@@ -102,7 +116,7 @@ export function AdjustStockModal({
     >
       <div className="col">
         {/* 先看到结果，再决定要不要提交 */}
-        <div className="notice info">
+        {inv.data ? <div className="notice info">
           <div className="row" style={{ alignItems: 'baseline', gap: 8 }}>
             <span className="small muted">实际库存</span>
             <strong style={{ fontSize: '1.3rem' }}>{before}</strong>
@@ -113,10 +127,9 @@ export function AdjustStockModal({
             </span>
           </div>
           <div className="tiny muted" style={{ marginTop: 4 }}>
-            预留 {inv.data?.reserved_stock ?? 0} 件，可用将变为{' '}
-            <strong>{after - (inv.data?.reserved_stock ?? 0)}</strong>
+            已预留 {reserved} 件，调整后可卖 <strong>{after >= reserved ? after - reserved : '—'}</strong> 件
           </div>
-        </div>
+        </div> : inv.loading ? <span>正在读取库存…</span> : <ErrorBox message={inv.error || '请先填初始库存'} />}
 
         <div>
           <div className="small muted" style={{ marginBottom: 6 }}>
@@ -130,6 +143,7 @@ export function AdjustStockModal({
                 className={type === t.value ? 'primary small' : 'small'}
                 onClick={() => {
                   setType(t.value);
+                  setError(null);
                   // 原因还是空的、或还是上一个类型的默认值，就跟着换
                   const defaults = ADJUST_TYPES.map((x) => x.label);
                   if (!reason.trim() || defaults.includes(reason.trim())) setReason(t.label);
@@ -141,7 +155,12 @@ export function AdjustStockModal({
           </div>
         </div>
 
-        <div>
+        {counting ? (
+          <Field label="实盘件数（含已预留的商品）">
+            <input type="number" inputMode="numeric" min={0} aria-label="实盘件数" value={counted}
+              placeholder="填手头实际数到的件数" onChange={e => setCounted(e.target.value)} />
+          </Field>
+        ) : <div>
           <div className="small muted" style={{ marginBottom: 6 }}>
             数量（正数增加，负数减少）
           </div>
@@ -194,27 +213,25 @@ export function AdjustStockModal({
               type="button"
               className="small ghost"
               onClick={() => setDelta('')}
-              title="把上面输入的数量清空（不改实际库存）"
+              title="只清空输入的数字"
             >
               清空数量
             </button>
           </div>
           <div className="tiny muted" style={{ marginTop: 6 }}>
-            快捷按钮按累计叠加：连点三次「+5」就是 +15。也可以直接在中间输入框里改。
+            加减可以累积，确认后才会改库存。
           </div>
-        </div>
+        </div>}
 
-        <Field label="备注（会记入流水）">
+        <Field label="备注（必填）">
           <input
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            placeholder="例如：补货 20 本 / 展会第一天卖出后点数"
+            placeholder="如上午补货 20 本"
           />
         </Field>
 
-        <div className="tiny muted">
-          调整后实际库存若低于已有预留会被拒绝，请先处理受影响的待付款订单。
-        </div>
+        {issue && <p className="small" role="status">{issue}</p>}
         <ErrorBox message={error} />
       </div>
     </Modal>

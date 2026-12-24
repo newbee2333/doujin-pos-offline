@@ -63,14 +63,14 @@ const EDITOR_LABELS = [
   '标签（逗号分隔）',
   '默认价格',
   '币种',
-  '说明（纯文本展示）'
+  '商品介绍'
 ];
 
 // ─────────────────────────────────────────── 准备：库 / 展会 / 一个商品
 await page.goto(BASE, { waitUntil: 'networkidle' });
 await page.waitForTimeout(2500);
-if (await page.getByRole('button', { name: '建立新的空数据库' }).count()) {
-  await page.getByRole('button', { name: '建立新的空数据库' }).click();
+if (await page.getByRole('button', { name: '从空白开始' }).count()) {
+  await page.getByRole('button', { name: '从空白开始' }).click();
   await page.waitForTimeout(1200);
 }
 await gotoStaff('staff/events');
@@ -104,7 +104,7 @@ await shot('ui4-1-create');
 // 真的建一个，顺便验证封面/说明这些字段能落盘
 await page.locator('.modal input').first().fill('《夜行车》上卷');
 await page.locator('.modal textarea').first().fill('这是一条说明，测试用。');
-await page.locator('.modal input[placeholder="SKU（全库唯一，可留空）"]').fill('YXC-01');
+await page.locator('.modal input[placeholder="商品编号（选填）"]').fill('YXC-01');
 await page.locator('.modal').getByRole('button', { name: '创建' }).click();
 await page.waitForTimeout(1500);
 const createdText = await page.evaluate(() => document.body.innerText);
@@ -122,7 +122,7 @@ check(
 );
 check(
   '编辑商品：SKU 带出了刚填的值',
-  (await page.locator('.modal input[placeholder="SKU（全库唯一，可留空）"]').inputValue()) === 'YXC-01'
+  (await page.locator('.modal input[placeholder="商品编号（选填）"]').inputValue()) === 'YXC-01'
 );
 check('编辑商品：没有「添加规格」按钮', (await page.getByRole('button', { name: '添加规格' }).count()) === 0);
 await shot('ui4-2-edit');
@@ -160,7 +160,7 @@ await page.waitForTimeout(400);
 const bubbleAfter = await exactTh.locator('.info-bubble').isVisible();
 const bubbleText = await exactTh.locator('.info-bubble').innerText().catch(() => '');
 check('问号点击后弹出说明', !bubbleBefore && bubbleAfter, bubbleText.slice(0, 40) + '…');
-check('说明里写了「剩 N」与「有货 / 少量 / 售罄」', /剩 N/.test(bubbleText) && /有货/.test(bubbleText));
+check('说明里区分了具体余量与少量、售罄', /剩余件数|剩 N/.test(bubbleText) && /少量/.test(bubbleText) && /售罄/.test(bubbleText));
 // 新问号的文案要解释清「剩 / 已售 / 备」三个字，否则摊主看不懂这一格
 await exactTh.locator('.info-dot').click();
 await stockTh.locator('.info-dot').click();
@@ -236,7 +236,7 @@ await page.goto(BASE + 'help', { waitUntil: 'networkidle' });
 await page.waitForTimeout(1500);
 const helpText = await page.evaluate(() => document.body.innerText);
 check('说明书顶部已无「忘记后台密码」', !helpText.includes('忘记后台密码'));
-check('说明书正文仍有 9.2 忘了后台密码 一节', helpText.includes('忘了后台密码'));
+check('说明书解释了忘记密码后如何处理备份', /忘记密码|忘了后台密码/.test(helpText) && /备份时的密码/.test(helpText));
 await shot('ui4-6-help');
 
 console.log(`\n合计 ${pass} 通过 / ${fail} 失败`);

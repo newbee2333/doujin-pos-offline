@@ -17,12 +17,12 @@ page.on('pageerror', (e) => errors.push(e.message));
 await page.goto(BASE, { waitUntil: 'domcontentloaded' });
 // 显式等应用就绪（最长 30s），比固定 sleep 稳
 await page.waitForFunction(
-  () => /建立新的空数据库|请输入后台密码|设置后台密码/.test(document.body.innerText || ''),
+  () => /从空白开始|请输入后台密码|设置后台密码/.test(document.body.innerText || ''),
   null,
   { polling: 500, timeout: 30000 }
 );
 await page.waitForTimeout(1200);
-const createDb = page.getByRole('button', { name: '建立新的空数据库' });
+const createDb = page.getByRole('button', { name: '从空白开始' });
 if (await createDb.count()) {
   await createDb.click();
   await page.waitForTimeout(1500);
@@ -51,8 +51,8 @@ if (padShown) {
 ok('场景就绪' + (padShown ? '（完成 PIN 设置）' : '（无需 PIN）'));
 
 const openModal = async () => {
-  await page.goto(BASE + 'staff/events', { waitUntil: 'networkidle' });
-  await page.waitForTimeout(900);
+  const dlg = page.getByRole('dialog');
+  if (await dlg.isVisible()) await dlg.getByRole('button', { name: '取消' }).click();
   await page.getByRole('button', { name: '新建展会' }).click();
   await page.waitForTimeout(500);
   await page.locator('.modal input').first().fill('日期校验测试展');
@@ -106,7 +106,8 @@ await openModal();
 await page.locator('.modal input[type=date]').nth(0).fill('2026-10-01');
 await page.locator('.modal input[type=date]').nth(1).fill('2026-10-07');
 t = await submitAndRead();
-if (t.includes('日期校验测试展')) ok('④ 正常日期创建成功');
+await page.getByRole('heading', { name: '日期校验测试展' }).waitFor();
+if (!t && (await page.getByText('2026-10-01 至 2026-10-07', { exact: false }).isVisible())) ok('④ 正常日期创建成功');
 else fail('④ 正常日期', t.slice(0, 80));
 
 if (errors.length) fail('控制台错误', errors.join(' | ').slice(0, 150));

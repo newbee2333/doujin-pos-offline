@@ -151,7 +151,7 @@ try {
   /* ------------------------------------------------ 建库 + 解锁 */
   await page.goto(BASE, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(4500);
-  const setup = page.locator('button:text-is("建立新的空数据库")');
+  const setup = page.locator('button:text-is("从空白开始")');
   if (await setup.count()) {
     await setup.first().click();
     await page.waitForTimeout(2500);
@@ -305,7 +305,7 @@ try {
   // 开场条件里有一条「没有启用任何支付方式」，先把现金打开，
   // 否则整条流程会停在草稿状态（收银页也就是「不能开单」的样子）
   {
-    const payCard = page.locator('.card').filter({ hasText: '支付方式' }).first();
+    const payCard = page.locator('.card').filter({ hasText: '收款方式' }).first();
     const cashRow = payCard.locator('.row').filter({ hasText: '现金' }).first();
     if (await cashRow.count()) {
       for (const cb of await cashRow.locator('input[type="checkbox"]').all()) {
@@ -321,7 +321,7 @@ try {
   await page.waitForTimeout(1500);
   const statusAfter = await page.locator('.badge').first().innerText();
   note(`开场后状态徽章：${statusAfter.replace(/\s+/g, ' ')}`);
-  check('展会已开场（不是仍停在草稿）', /进行中/.test(statusAfter), statusAfter);
+  check('展会已开场（不是仍停在草稿）', /营业中/.test(statusAfter), statusAfter);
 
   /* ------------------------------------------------ 游客菜单：布局 + chip */
   for (const vp of [

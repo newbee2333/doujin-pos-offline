@@ -48,3 +48,4 @@ wrangler.toml
 *.sqlite3
 *.db
 AGENTS.md
+.impeccable/surfaces/

@@ -65,6 +65,16 @@ class DbClient implements SqlExecutor {
     });
   }
 
+  /** 先加载运行文件。此时还没有打开营业数据，网络失败时可以安全重试。 */
+  async prepare(): Promise<void> {
+    try {
+      await this.call<void>('prepare');
+    } catch (err) {
+      this.reset();
+      throw err;
+    }
+  }
+
   init(slot: Slot): Promise<DbStatus> {
     if (!this.initPromise || this.initSlot !== slot) {
       this.initSlot = slot;
@@ -107,8 +117,12 @@ class DbClient implements SqlExecutor {
     return this.call<ImportSummary>('newStage');
   }
 
-  importCommit(): Promise<{ slot: Slot; status: DbStatus }> {
-    return this.call<{ slot: Slot; status: DbStatus }>('importCommit');
+  async importCommit(stageId: number): Promise<{ slot: Slot; status: DbStatus }> {
+    const result = await this.call<{ slot: Slot; status: DbStatus }>('importCommit', { stageId });
+    // Worker 已切换文件，同时更新缓存。失败回退时 init(原文件) 才会真的重新打开。
+    this.initSlot = result.slot;
+    this.initPromise = Promise.resolve(result.status);
+    return result;
   }
 
   reset() {

@@ -1,6 +1,6 @@
 /**
  * 验证两件事（2026-09-14 用户反馈）：
- *   1. 展会配置表在手机竖屏下可读（列不再被压成碎片，改为横向滚动）
+ *   1. 在手机竖屏下可以直接调整同一款商品的价格、限购和库存
  *   2. 库存设过之后仍能修改——走「调整」（需选原因、记入流水）
  */
 import { chromium } from 'playwright';
@@ -19,15 +19,11 @@ const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message.slice(0, 120)));
 
-const ready = () =>
-  page.waitForFunction(() => /准备本地数据库|Doujin POS/.test(document.body.innerText || ''), null, {
-    polling: 500,
-    timeout: 45000
-  });
+const ready = () => page.getByRole('button', { name: '从空白开始' }).waitFor();
 
 async function gotoStaff(path) {
   await page.goto(BASE + path, { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(1200);
+  await page.locator('.pin-keys, .page h1').first().waitFor();
   // 2026-09-16 起首次要「设 PIN → 再确认一遍」，所以循环到键盘消失为止。
   // 旧写法用 button 文本找数字键、只输一遍，于是后面所有页面都停在 PIN 页上。
   for (let i = 0; i < 4; i++) {
@@ -43,7 +39,7 @@ async function gotoStaff(path) {
 try {
   await page.goto(BASE, { waitUntil: 'domcontentloaded' });
   await ready();
-  const create = page.getByRole('button', { name: '建立新的空数据库' });
+  const create = page.getByRole('button', { name: '从空白开始' });
   if (await create.count()) {
     await create.click();
     await page.waitForTimeout(1500);
@@ -59,8 +55,7 @@ try {
   await gotoStaff('staff/products');
   await page.getByRole('button', { name: '新增商品' }).click();
   await page.locator('.modal input').first().fill('库存测试本');
-  // 默认价格有自己的 placeholder；按序号取会填到「简称」
-  await page.locator('.modal input[placeholder="0.00"]').first().fill('20.00');
+  await page.getByRole('dialog').getByLabel('默认价格', { exact: true }).fill('20.00');
   await page.locator('.modal').getByRole('button', { name: '创建' }).click();
   await page.waitForTimeout(900);
 
@@ -144,14 +139,13 @@ try {
       if (stockAfterClear === stockAtStart) ok('「清空数量」不动实际库存', `实际库存仍是 ${stockAfterClear}`);
       else fail('「清空数量」误改了实际库存', `${stockAtStart} → ${stockAfterClear}`);
       await qty.fill('15');
-      await modal.screenshot({ path: 'scripts/ui10/adjust-stock.png' });
-      ok('已截图 scripts/ui10/adjust-stock.png');
+      await modal.screenshot({ path: 'test-results/stock-adjust/adjust-stock.png' });
+      ok('已截图 test-results/stock-adjust/adjust-stock.png');
       await qty.fill('5');
 
       // 选类型「补货」+ 数量 +5 + 备注
       await modal.getByRole('button', { name: '补货' }).first().click();
-      // 备注框没有 type 属性（[type="text"] 匹配不到），按 placeholder 定位
-      await modal.locator('input[placeholder^="例如：补货"]').fill('自动化测试补货');
+      await modal.getByLabel(/^备注/).fill('自动化测试补货');
       await page.waitForTimeout(400);
       await modal.getByRole('button', { name: '确认调整' }).click();
       await page.waitForTimeout(1600);
@@ -166,32 +160,20 @@ try {
     }
   }
 
-  // 排版：表格是否可横向滚动、列头是否不再竖排
-  await page.waitForTimeout(500);
-  const layout = await page.evaluate(() => {
-    const wrap = document.querySelector('.table-wrap');
-    if (!wrap) return { found: false };
-    const table = wrap.querySelector('table');
-    const th = wrap.querySelector('th');
-    return {
-      found: true,
-      scrollable: wrap.scrollWidth > wrap.clientWidth,
-      tableWidth: table ? Math.round(table.getBoundingClientRect().width) : 0,
-      wrapWidth: Math.round(wrap.getBoundingClientRect().width),
-      headerHeight: th ? Math.round(th.getBoundingClientRect().height) : 0
-    };
-  });
-  if (!layout.found) fail('表格排版', '找不到 .table-wrap');
-  else if (layout.scrollable) {
-    ok('窄屏表格可横向滚动', `表格 ${layout.tableWidth}px / 容器 ${layout.wrapWidth}px`);
-  } else fail('窄屏表格可横向滚动', `表宽 ${layout.tableWidth} 未超出容器 ${layout.wrapWidth}`);
-  if (layout.headerHeight && layout.headerHeight < 40) {
-    ok('列头不再竖排', `表头高度 ${layout.headerHeight}px`);
-  } else if (layout.headerHeight) {
-    fail('列头不再竖排', `表头高度 ${layout.headerHeight}px（疑似仍在竖排换行）`);
+  // 在手机上能直接编辑同一款的价格、库存和限购，不必左右寻找对应关系。
+  for (const width of [320, 480]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const name of ['本场价格', '限购', '上架']) {
+      const input = page.getByLabel('库存测试本 ' + name, { exact: true });
+      const box = await input.boundingBox();
+      if (!box || box.x < 0 || box.x + box.width > width + 1) fail('窄屏编辑', width + 'px ' + name);
+    }
+    await row2.getByRole('button', { name: '调整' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '取消' }).click();
+    ok('窄屏可调整商品库存', width + 'px');
   }
 
-  await page.screenshot({ path: 'scripts/ui-events-phone.png', fullPage: false });
+  await page.screenshot({ path: 'test-results/stock-adjust/events-phone.png', fullPage: false });
   if (errors.length) fail('控制台错误', errors.join(' | '));
 } catch (e) {
   fail('执行异常', e.message);

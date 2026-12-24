@@ -1,5 +1,7 @@
 import { useMemo } from 'react';
-import { formatAmountOnly, formatMoney } from '../domain/money';
+import { createPortal } from 'react-dom';
+import type { CartLimit } from '../domain/cart';
+import { formatAmountOnly } from '../domain/money';
 import type { MenuItem } from '../domain/types';
 import { getBundleComponents, listProducts } from '../services/catalog';
 import { AssetImage, Modal, Money, QtyStepper, Spinner, useAsync } from './components';
@@ -11,6 +13,7 @@ import { effectiveItemMax } from './MenuCard';
  */
 export default function KioskItemDetailModal({
   item,
+  limit,
   qty,
   inCartQty = 0,
   onQtyChange,
@@ -19,6 +22,7 @@ export default function KioskItemDetailModal({
   preview = false
 }: {
   item: MenuItem;
+  limit?: CartLimit;
   qty: number;
   inCartQty?: number;
   onQtyChange: (v: number) => void;
@@ -65,23 +69,37 @@ export default function KioskItemDetailModal({
   }, [isBundle, bundleComps.data, allProducts.data]);
 
   const hasPromo = item.list_price_minor !== undefined && item.list_price_minor > item.price_minor;
-  const max = effectiveItemMax(item);
+  const max = limit?.max ?? effectiveItemMax(item);
   const cannotAdd = qty <= 0 || (max !== null && (max <= 0 || qty > max));
-  const actionLabel =
-    inCartQty > 0
-      ? preview
-        ? '更新预览数量'
-        : '更新数量'
-      : preview
-        ? '加入预览购物车'
-        : '加入购物车';
+  const actionLabel = inCartQty > 0
+    ? preview ? '更新预览数量' : '更新数量'
+    : preview ? '加入预览购物车' : '加入购物车';
+  const metadata = [item.category_name, item.variant_name !== '默认规格' && item.variant_name, item.sku && '编号 ' + item.sku]
+    .filter(Boolean).join(' · ');
 
-  return (
+  return createPortal(
     <Modal
+      className="product-detail"
       title={item.product_name}
       onClose={onClose}
       actions={
         <>
+          <div className="detail-purchase">
+            <div className="detail-price-block">
+              {hasPromo && <div className="menu-promotion">
+                <del className="list-price">{formatAmountOnly(item.list_price_minor!, item.currency)}</del>
+                <span>{item.promotion_rate !== undefined
+                  ? item.promotion_rate / 1000 + ' 折'
+                  : '直降 ' + formatAmountOnly(item.list_price_minor! - item.price_minor, item.currency)}</span>
+              </div>}
+              {item.price_minor === 0 ? <strong className="big-price">免费</strong> :
+                <div className="detail-unit">
+                  <Money minor={item.price_minor} currency={item.currency} big />
+                  <span className="small muted"> / {isBundle ? '套' : '件'}</span>
+                </div>}
+            </div>
+            {max !== 0 && <QtyStepper label={item.product_name} value={qty} min={1} max={max} onChange={onQtyChange} />}
+          </div>
           <button type="button" onClick={onClose}>
             关闭
           </button>
@@ -98,7 +116,7 @@ export default function KioskItemDetailModal({
         </>
       }
     >
-      <div className="col">
+      <div className="col product-detail-body">
         <AssetImage
           assetId={item.cover_asset_id}
           alt={item.product_name}
@@ -108,17 +126,13 @@ export default function KioskItemDetailModal({
 
         {item.description ? <p style={{ whiteSpace: 'pre-wrap', margin: '4px 0' }}>{item.description}</p> : null}
 
-        <div className="small muted">
-          {item.category_name ? `${item.category_name} · ` : ''}
-          {item.variant_name}
-          {item.sku ? ` · SKU ${item.sku}` : ''}
-        </div>
+        {metadata && <div className="small muted">{metadata}</div>}
 
         {isBundle ? (
           <div className="bundle-contents">
-            <div className="bundle-contents-head">套装包含内容</div>
+            <div className="bundle-contents-head">套装内容{resolvedComponents.length > 0 && ' · 每套 ' + resolvedComponents.reduce((sum, row) => sum + row.quantity, 0) + ' 件'}</div>
             {bundleComps.loading || allProducts.loading ? (
-              <Spinner label="读取套装成分…" />
+              <Spinner label="正在读取套装内容…" />
             ) : resolvedComponents.length ? (
               <div className="bundle-contents-list">
                 {resolvedComponents.map((c) => (
@@ -140,33 +154,20 @@ export default function KioskItemDetailModal({
                 ))}
               </div>
             ) : (
-              <div className="tiny muted">暂无成分说明</div>
+              <div className="tiny muted">暂时无法显示套装内容，请询问摊主。</div>
             )}
           </div>
         ) : null}
 
-        <div className="row">
-          <div className="detail-price-block">
-            {hasPromo ? (
-              <div className="menu-promotion">
-                <del className="list-price">{formatMoney(item.list_price_minor!, item.currency)}</del>
-                <span>
-                  {item.promotion_rate !== undefined
-                    ? `${item.promotion_rate / 1000} 折`
-                    : `直降 ${formatAmountOnly(item.list_price_minor! - item.price_minor, item.currency)}`}
-                </span>
-              </div>
-            ) : null}
-            <Money minor={item.price_minor} currency={item.currency} big />
-          </div>
-          <span className="spacer" />
-          <QtyStepper value={qty} min={1} max={max} onChange={onQtyChange} />
-        </div>
-
-        {item.purchase_limit ? (
-          <div className="small muted">每单限购 {item.purchase_limit} 件</div>
+        {max === 0 && item.available_stock === 0 ? (
+          <div className="notice">已售罄</div>
+        ) : limit?.reason && (max === 0 || max === qty || isBundle && limit.kind === 'purchase') ? (
+          <div className="notice">{limit.reason}</div>
+        ) : item.purchase_limit ? (
+          <div className="small muted">每单限购 {item.purchase_limit} {isBundle ? '套' : '件'}</div>
         ) : null}
       </div>
-    </Modal>
+    </Modal>,
+    document.body
   );
 }
